@@ -1084,6 +1084,64 @@ W_tt/(E_t - E_X), about W_tt/E_b, here close to 1; with all transitions at one e
 many transitions as G vectors, NQ is exact (reasoning, not a test in the tree). The 6x6 mesh and weak screening make W_tt
 large; how NQ behaves on converged meshes is not tested here.
 
+### Static Nanoquanta kernel: `BSEChiOut= "nqs"` and `"nqs-res"`
+
+The static form f_xc = Phi^-1 F Phi^-1 of the UCF slides (Reining et al., PRL 88, 066404;
+Shi, Turkowski, Rahman, PRB 107, 155431, Eq. 21), with the inverse of the pair functions
+taken in (transition, G), the reading that makes TDDFT reproduce the BSE. A kernel enters
+the Casida (pair-space) matrix as Kf = c S v^H fxc v S, with v(G,A) the Chi vertices
+(Phi), S = diag(s_A) the occupation factors and c = Co/(4 pi) (`K_kernel`,
+`TDDFT_Chi_full_dynamic_response`). "nqs" chooses
+
+```
+fxc = (1/c) (v+)^H H v+,   H = S^-1 W S^-1,   v+ = pseudo-inverse of v (SVD)
+```
+
+with W the W part of the BSE matrix (`TDDFT_Chi_exchange_free_split`, "nq": M minus the
+exchange minus the energies). Then Kf = S P H P S with P = v+ v:
+
+- rank(v) = number of transitions (needs at least as many G as transitions): P = 1 and
+  Kf = W exactly. The Casida matrix with this kernel is the BSE matrix, so the static
+  Casida spectrum is the BSE one, to all orders, not only the first.
+- rank(v) smaller (fewer G, or nearly dependent pair functions): Kf is the projection of
+  the W part on the transitions the G basis represents. The export reports the residual
+  |Kf - W|/|W|; above 1e-6 it warns.
+
+No transition energy enters fxc: the kernel is the same for QP and KS energies. The energies
+are those of the exporting BSE (`KfnQPdb` or not), and the Casida run must use the same
+ones (the existing "exc" check). W is the static screening of the BSE (`em1s`, RPA from the
+KS bubble), as on the slides. "nqs" uses all 2N rows of the coupled matrix and is used with
+`BSEmod= "coupling"`; "nqs-res" uses the resonant rows and block only (TDA kernel), is
+exported from the same coupled run, and is used with `BSEmod= "resonant"`. `K_kernel` stops
+on a mismatch (from the `Chi_convention` string). Singular values below 1e-6 of the largest
+are dropped (the Chi vertices behind them are exported from single-precision wavefunctions).
+
+P in ndb.Chi is the response of E + Kf on the kernel's rows (no inverse of chi0, which is
+singular when there are more G than transitions); the export compares it with the response
+of the exchange-free BSE matrix E + W (equal when the kernel is exact). The report prints:
+
+```text
+[Chi/BSK] NQS: transitions (rows), G vectors, rank of the pair functions
+[Chi/BSK] NQS: smallest kept/largest singular value, residual |Kf - W|/|W|
+[Chi/BSK] NQS: response of E + Kf vs the exchange-free BSE response (max relative difference)
+```
+
+Exactness needs N_G >= N_t on the kernel G set, i.e. the 3D G of `BSENGfxc` (= `BSENGexx`)
+without `BSEGinplane`. WS2 counts: 24x24, one valence and two conduction bands, coupling:
+2304 rows; resonant only, 1152. The z-only G of the vacuum make the pair functions nearly
+dependent (the reason for `BSEGinplane`); the rank and the residual say whether the kernel is
+exact.
+
+Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more
+G than transitions, Kf = W to 3e-15, rank = transitions, fxc Hermitian, and the response of
+exchange + kernel equals the BSE response at three frequencies (Casida = BSE); with fewer G,
+Kf equals S P H P S built with an explicit inverse and the reported residual is the measured
+one; resonant rows alone reproduce the TDA BSE; error codes for a zero occupation factor and
+for wrong sizes. Six mutations of the routine (no S^-1, conj(s), transpose instead of the
+conjugate transpose, no 1/c, singular values not inverted, residual not normalized) each fail
+2 to 20 checks. `K_Chi_export.F` with these modes compiles against stub modules; it has not
+been run on a material.
+
 #### Literature checks
 
 Read from the PDFs of the papers (equation numbers are the papers').
