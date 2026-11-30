@@ -21,7 +21,8 @@
 # ChiGMode="DYSON" at q=0 (optical limit): chi0 (KS), P = chi^[G1] from the retarded PPA G0W0
 # Green functions, and fxc = chi0^-1 - P^-1, in the BSE band window.
 #   1. gw_g      : PPA G0W0 with GRetarded -> gw_g/ndb.G (G on a real grid, every IBZ k, window bands)
-#   2. chi_dyson : screening-only em1d run at q=0 with ChiFxc -> chi_dyson/ndb.Chi
+#   2. chi_dyson_<NGX> : screening-only em1d run at q=0 with ChiFxc -> chi_dyson_<NGX>/ndb.Chi, the basis in
+#      the name (NGX="9 RL" -> chi_dyson_9RL), so runs with other bases neither delete nor reuse each other
 # Both run here, on this folder's SAVE (no GWDIR interpolation: ndb.G must be on the response k grid),
 # at zero electronic temperature (GRetarded and the Chi/G routes stop at finite T).
 # Run from the folder with SAVE, undoped, e.g. the 12x12 GW folder:
@@ -48,7 +49,7 @@ XP_BANDS=${XP_BANDS:-400}            # screening bands (production)
 PPA=${PPA:-'PPAPntXp= 27.21138 eV'}
 GRANGE=${GRANGE:-40}                 # eV: G grid is E_KS +- GRANGE (holds the QP peak and the satellites)
 GDAMP=${GDAMP:-0.136}                # eV: broadening of G; the grid step is set equal to it
-NGX=${NGX:-"2 Ry"}                   # response / kernel basis
+NGX=${NGX:-"2 Ry"}                   # response / kernel basis (in the job name: chi_dyson_2Ry)
 WMAX=${WMAX:-10.88}; WSTEPS=${WSTEPS:-800}; ETA=${ETA:-0.136}   # eV: response grid (exciting 0-0.4 Ha, 800, 0.005 Ha)
 NORMTOL=${NORMTOL:-0.05}; CHECKTOL=${CHECKTOL:-0.0001}; RCOND=${RCOND:-1.0e-12}
 CUT=${CUT:-'CUTGeo= "slab z"'}
@@ -319,8 +320,9 @@ fi
 
 if [ "$STAGE" = all ] || [ "$STAGE" = chi ]; then
   ls gw_g/ndb.G* >/dev/null 2>&1 || { echo "!!! gw_g/ndb.G not found: run STAGE=gw (or all) first"; exit 1; }
-  fresh chi_dyson; chi_in chi_dyson.in || exit 1
-  run chi_dyson chi_dyson "ls chi_dyson/ndb.Chi* >/dev/null 2>&1" "$RUN_CHI" || exit 1
-  grep -h "\[Chi/G\]\|\[Chi\]" r-chi_dyson_* LOG/l-chi_dyson_* 2>/dev/null | sort -u | head -20
-  echo "  chi_dyson/ndb.Chi: chi0, P and fxc at q=0"
+  cj=chi_dyson_$(echo "$NGX" | tr -d ' ')   # one folder per basis: another NGX never touches it
+  fresh $cj; chi_in $cj.in || exit 1
+  run $cj $cj "ls $cj/ndb.Chi* >/dev/null 2>&1" "$RUN_CHI" || exit 1
+  grep -h "\[Chi/G\]\|\[Chi\]" r-${cj}_* LOG/l-${cj}_*_CPU_1 2>/dev/null | sed 's/^ *<[^>]*> *P[0-9]*: *//' | sort -u | head -20
+  echo "  $cj/ndb.Chi: chi0, P and fxc at q=0 in the basis $NGX"
 fi
