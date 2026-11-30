@@ -54,7 +54,6 @@ The fork offers several choices of P (`ChiGMode`, `BSEChiOut`):
 | BSE `exc` / `full` | proper BSE response with the exchange term removed, QP or KS reference | `K_Chi_export.F` |
 | BSE `mdr` | Marini–Del Sole–Rubio kernel, a variant: per-transition W diagonal in the energies (the paper uses one shift Δ_q per q) | `TDDFT_Chi_dynamic.F` |
 | BSE `nq` | χ0⁻¹ T₂ χ0⁻¹: all of W, diagonal included, at first order (the `mdr` route with Ed = E). Sottile, Olevano, Reining, PRL 91, 056402, Eq. 3 (checked; resonant-only there) | `TDDFT_Chi_dynamic.F` (`TDDFT_Chi_exchange_free_split`, `TDDFT_Chi_first_order_kernel`), `K_Chi_export.F` |
-| BSE `nqs`, `nqs-res` | static Φ⁻¹ F Φ⁻¹ with the inverse in (transition, G) by SVD: c S v^H f v S = W part of the BSE (coupling, or resonant block). Exact (Casida = BSE) when the pair functions have rank = transitions (N_G ≥ N_t, 3D G); else a projection, residual reported. Same kernel for QP and KS energies | `TDDFT_Chi_dynamic.F` (`TDDFT_Chi_static_nq_kernel`), `K_Chi_export.F`, `K_kernel.F` (coupling/resonant check) |
 
 **BSE as P.** P(ω) = ρ [ω − H̃]⁻¹ ρ* (Adler–Wiser form with BSE energies).
 - H̃ = D + √F K √F, where D holds the transition energies and K is the BSE kernel.

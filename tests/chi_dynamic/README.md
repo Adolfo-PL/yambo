@@ -40,11 +40,6 @@ projection, and A, B are the residual vectors of the diagonalization solver.
    it the "mdr" kernel fails the "nq" comparison; the exact kernel of the BSE with eps W
    differs from the "nq" one at second order in eps. The remaining lines of `K_Chi_export`
    (frequency loop, G set, I/O) are not covered.
-8. `BSEChiOut= "nqs"`/`"nqs-res"` (`TDDFT_Chi_static_nq_kernel`), for derived and explicit
-   anti-resonant rows: with more G than transitions the Casida matrix of the kernel is the
-   W part of the BSE, the kernel is Hermitian and exchange + kernel gives the BSE response;
-   with fewer G it is the projection S P H P S (reference with an explicit inverse) and the
-   residual is reported; the resonant rows alone give the TDA BSE; error codes.
 7. `BSEChiSolver= "diago"`: `TDDFT_Chi_spectral_setup` and `TDDFT_Chi_spectral_response` against
    `TDDFT_Chi_full_response` (the default "solve"), G-resolved, at z = 0 and on the real axis with a
    broadening: on a stable coupled matrix in yambo's storage (anti-resonant rows derived from the

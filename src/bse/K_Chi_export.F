@@ -71,8 +71,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  use TDDFT_Chi_dynamic_m, ONLY:TDDFT_Chi_full_response,TDDFT_Chi_full_bubble,TDDFT_Chi_kernel_from_response,&
 &                              TDDFT_Chi_full_dynamic_response,TDDFT_Chi_mdr_response,&
 &                              TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel,&
-&                              TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response,&
-&                              TDDFT_Chi_static_nq_kernel
+&                              TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response
  use timing_m,       ONLY:timing
  !
  implicit none
@@ -85,14 +84,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! Work Space
  !
  character(1)             :: sec
- logical                  :: l_exc,l_qp,l_full_L,l_mdr,l_nq,l_chi_ok,l_diago,l_nqs,l_nqs_res
+ logical                  :: l_exc,l_qp,l_full_L,l_mdr,l_nq,l_chi_ok,l_diago
  character(3)             :: lab
- ! "nqs"/"nqs-res": the static kernel on S (fq), the matrix E + Kf of its response (Mq),
- ! rows used (nr: all, or the resonant ones), rank, singular values and residual of the SVD
- complex(DP), allocatable :: fq(:,:),Mq(:,:),Tq(:,:)
- integer                  :: nr,nqs_rank
- real(DP)                 :: nqs_sv(2),nqs_resid,nqs_err,nqs_nrm
- real(DP),    parameter   :: nqs_tol=1.E-6_DP
  logical, save            :: header_done=.FALSE.
  integer                  :: n,nh,ng,nw,iw,it,ig,jg,ik,ikv,ierr,n_bad,ID,io_err
  integer,     external    :: io_Chi
@@ -128,12 +121,9 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  !
  l_mdr=trim(BS_K_Chi_out)=='mdr'
  l_nq =trim(BS_K_Chi_out)=='nq'
- l_nqs_res=trim(BS_K_Chi_out)=='nqs-res'
- l_nqs=trim(BS_K_Chi_out)=='nqs'.or.l_nqs_res
- l_exc=trim(BS_K_Chi_out)=='exc'.or.l_mdr.or.l_nq.or.l_nqs
+ l_exc=trim(BS_K_Chi_out)=='exc'.or.l_mdr.or.l_nq
  lab='MDR'
  if (l_nq) lab='NQ'
- if (l_nqs) lab='NQS'
  !
  if (.not.l_BS_ares_from_res.and.iq==1) &
 &  call error('[Chi/BSK] BSEChiOut at the optical q: anti-resonant blocks from the resonant ones only (no ImposeAsym)')
@@ -270,21 +260,14 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! unless Lkind full), split by TDDFT_Chi_exchange_free_split into Ed and Hw (Koff): MDR moves
  ! the W-part diagonal Wd into the energies, NQ keeps Ed = E and the whole W part in Hw.
  ! Kd keeps the diagonal of Hw (MDR: zero; NQ: Wd), so that M_W = Hw + diag(Ed) can be rebuilt
- if (l_mdr.or.l_nq.or.l_nqs) then
+ if (l_mdr.or.l_nq) then
    if (l_mdr) call msg('r','[Chi/BSK] MDR kernel: diagonal of W in the energies, off-diagonal W to first order')
    if (l_nq)  call msg('r','[Chi/BSK] NQ kernel: chi0^-1 T2 chi0^-1, all of W (diagonal included) to first order')
-   if (l_nqs) call msg('r','[Chi/BSK] NQS kernel: static, c S v^H fxc v S = the W part of the BSE (inverse in '//&
-&                     '(transition, G), SVD)')
    allocate(Hw(nh,nh),Ed(nh),Wd(nh),Kd(nh),xg(ng))
    xg=.FALSE.
    xg(S(:ns))=.TRUE.
    if (.not.l_full_L) xg(1)=.FALSE.
-   ! "nqs" uses the "nq" split: Ed = E and Hw = the whole W part
-   if (l_nqs) then
-     call TDDFT_Chi_exchange_free_split('nq',H0,Vf,sf,d,xg,Chi_dyn_c,E_ref,Hw,Ed,Wd,ierr)
-   else
-     call TDDFT_Chi_exchange_free_split(trim(BS_K_Chi_out),H0,Vf,sf,d,xg,Chi_dyn_c,E_ref,Hw,Ed,Wd,ierr)
-   endif
+   call TDDFT_Chi_exchange_free_split(trim(BS_K_Chi_out),H0,Vf,sf,d,xg,Chi_dyn_c,E_ref,Hw,Ed,Wd,ierr)
    if (ierr/=0) call error('[Chi/BSK] BSEChiOut: exchange-free split failed with code '//trim(intc(ierr)))
    call msg('r','[Chi/BSK] diagonal of the W part (resonant rows) [eV]: min, mean, max',&
 &           real((/minval(real(Wd(:n))),sum(real(Wd(:n)))/real(n,DP),maxval(real(Wd(:n)))/)*HA2EV,SP))
@@ -292,35 +275,6 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
      Kd(it)=Hw(it,it)
    enddo
    deallocate(xg)
- endif
- !
- ! NQS: the static kernel once, on the G set S, from all rows ("nqs") or the resonant ones
- ! ("nqs-res", TDA). Exact (Kf = W part) when the pair functions on S have rank nr
- nr=nh
- if (l_nqs_res) nr=n
- if (l_nqs) then
-   allocate(fq(ns,ns),Mq(nr,nr),Tq(ns,nr))
-   call TDDFT_Chi_static_nq_kernel(Hw(:nr,:nr),Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,nqs_tol,fq,nqs_rank,&
-&                                  nqs_sv,nqs_resid,ierr)
-   if (ierr/=0) call error('[Chi/BSK] NQS: static kernel failed with code '//trim(intc(ierr)))
-   if (l_nqs_res)      call msg('r','[Chi/BSK] NQS: resonant rows only (TDA kernel); use it with BSEmod= "resonant"')
-   if (.not.l_nqs_res) call msg('r','[Chi/BSK] NQS: all rows (coupling kernel); use it with BSEmod= "coupling"')
-   call msg('r','[Chi/BSK] NQS: transitions (rows), G vectors, rank of the pair functions',(/nr,ns,nqs_rank/))
-   call msg('r','[Chi/BSK] NQS: smallest kept/largest singular value, residual |Kf - W|/|W|',&
-&           (/real(nqs_sv(2),SP),real(nqs_resid,SP)/))
-   if (nqs_resid>1.E-6_DP) call warning('[Chi/BSK] NQS: the kernel does not reproduce the W part (residual '//&
-&    trim(real2ch(real(nqs_resid,SP)))//'): fewer G than transitions or nearly dependent pair functions. '//&
-&    'Exact needs rank = transitions: raise BSENGfxc = BSENGexx (3D G, without BSEGinplane)')
-   ! E + Kf, Kf = c S v^H fxc v S: the matrix whose response is the P of this kernel
-   call zgemm('N','N',ns,nr,ns,(1._DP,0._DP),fq,ns,Vf(S(:ns),:nr),ns,(0._DP,0._DP),Tq,ns)
-   call zgemm('C','N',nr,nr,ns,cmplx(Chi_dyn_c,0._DP,kind=DP),Vf(S(:ns),:nr),ns,Tq,ns,(0._DP,0._DP),Mq,nr)
-   do jg=1,nr
-     do ig=1,nr
-       Mq(ig,jg)=sf(ig)*Mq(ig,jg)*sf(jg)
-     enddo
-     Mq(jg,jg)=Mq(jg,jg)+E_ref(jg)
-   enddo
-   deallocate(Tq)
  endif
  err_w=0
  head=(0._DP,0._DP)
@@ -330,7 +284,6 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  rc_lab='(reference bubble, BSE response, P^-1)'
  if (l_mdr) rc_lab='(reference bubble, shifted bubble p0, P^-1)'
  if (l_nq)  rc_lab='(reference bubble, reference bubble, P^-1)'
- if (l_nqs) rc_lab='(NQS: smallest kept singular value twice, 1: no inverse)'
  !
  ! z=0 alone first: a failure or an rcond below the floor there skips the frequency loop
  do ipass=1,2
@@ -348,18 +301,11 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
      endif
      if (ierr==0) then
        head(iw)=chib(1,1)
-       call TDDFT_Chi_full_bubble(zz(iw),E_ref(:nr),Vf(:,:nr),sf(:nr),Chi_dyn_c,chi0)
+       call TDDFT_Chi_full_bubble(zz(iw),E_ref,Vf,sf,Chi_dyn_c,chi0)
        ! kernel on the G set S (all G unless BSEGinplane), zero outside it
        chs=chib(S(:ns),S(:ns))
        c0s=chi0(S(:ns),S(:ns))
-       if (l_nqs) then
-         ! static kernel; P = response of E + Kf on its rows (no inverse of chi0: with as many
-         ! G as transitions chi0 is singular)
-         fs=fq
-         call TDDFT_Chi_full_response(zz(iw),Mq,Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,Ps,ierr)
-         rc=nqs_sv(2)
-         rp=1._DP
-       else if (l_mdr.or.l_nq) then
+       if (l_mdr.or.l_nq) then
          ! NQ: with Ed = E the shifted bubble is chi0 (checked below), dP1 is T2, and chi0 is
          ! passed in both slots of TDDFT_Chi_kernel_mdr: fxc = chi0^-1 T2 chi0^-1
          call TDDFT_Chi_first_order_kernel(trim(BS_K_Chi_out),zz(iw),Ed,Hw,Vf,sf,Chi_dyn_c,S(:ns),c0s,&
@@ -416,8 +362,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  endif
  if (allocated(Ex)) deallocate(Ex,Pv,Qv)
  if (.not.l_chi_ok) then
-   if (l_mdr.or.l_nq.or.l_nqs) deallocate(Hw,Ed,Wd,Kd)
-   if (l_nqs) deallocate(fq,Mq)
+   if (l_mdr.or.l_nq) deallocate(Hw,Ed,Wd,Kd)
    call Chi_free()
    call Chi_dyn_free()
    deallocate(E_ref,d,Vf,sf,df,zz,err_w,rcp_w,H0,head,S)
@@ -494,28 +439,6 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    deallocate(chib,chi0,chs,c0s,fs,Ps,p0s,Hw,Ed,Wd,Kd)
  endif
  !
- ! NQS: the response of E + Kf against that of the exchange-free BSE matrix E + W on the same
- ! rows: equal when the kernel is exact (residual 0)
- if (l_nqs) then
-   allocate(chib(ns,ns),Ps(ns,ns))
-   do it=1,nh
-     Hw(it,it)=Kd(it)+Ed(it)
-   enddo
-   nqs_err=0._DP
-   nqs_nrm=0._DP
-   do is=1,9,4
-     call TDDFT_Chi_full_response(zz(iws(is)),Mq,Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,Ps,ierr)
-     if (ierr/=0) cycle
-     call TDDFT_Chi_full_response(zz(iws(is)),Hw(:nr,:nr),Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,chib,ierr)
-     if (ierr/=0) cycle
-     nqs_err=max(nqs_err,maxval(abs(Ps-chib)))
-     nqs_nrm=max(nqs_nrm,maxval(abs(chib)))
-   enddo
-   call msg('r','[Chi/BSK] NQS: response of E + Kf vs the exchange-free BSE response (max relative difference)',&
-&           real(nqs_err/max(nqs_nrm,tiny(1._DP)),SP))
-   deallocate(chib,Ps,Hw,Ed,Wd,Kd,fq,Mq)
- endif
- !
  ! The static kernel must be Hermitian (on the scale |q+G| fxc |q+G'| where all blocks are O(1))
  !
  herm=0._DP
@@ -571,10 +494,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  Chi_optical_q0=0._SP
  Chi_optical_q0_known=iq==1
  if (iq==1) Chi_optical_q0=BSS_q0
- if (l_nqs) then
-   Chi_G_mode='BSE-EXC'
-   Chi_QP_action='NQS: static fxc, c S v^H fxc v S = BSE W part (SVD); P = response of E + that matrix'
- else if (l_nq) then
+ if (l_nq) then
    Chi_G_mode='BSE-EXC'
    Chi_QP_action='NQ: fxc = chi0^-1 T2 chi0^-1, all of W to first order; chi0 = bubble of the (QP) BSE energies'
  else if (l_mdr) then
@@ -589,12 +509,6 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  endif
  Chi_convention='Bare vertices; P^-1 = chib^-1 + vbar from the BSE; fxc=chi0^-1-P^-1, unsymmetrized [Ha]; w1 = 0'
  if (l_full_L) Chi_convention='Bare vertices; P^-1 = chib^-1 + v (Lkind full) from the BSE; fxc=chi0^-1-P^-1 [Ha]; w1 = 0'
- ! NQS: the kernel reproduces the exchange-free BSE matrix (coupling, or its resonant block)
- if (l_nqs) then
-   Chi_convention='NQS (coupling): static fxc, c S v^H fxc v S = BSE W part [Ha]; w1 = 0'
-   if (l_nqs_res) Chi_convention='NQS (resonant only): static fxc, c S v^H fxc v S = TDA BSE W part [Ha]; w1 = 0'
-   if (l_full_L) Chi_convention=trim(Chi_convention)//' (Lkind full)'
- endif
  call X_reset(X_io)
  X_io%ib=BS_bands
  X_io%ng=ng

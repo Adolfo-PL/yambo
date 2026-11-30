@@ -34,9 +34,6 @@ module BS
  ! "mdr": as "exc" with P to first order in the off-diagonal W (Marini-Del Sole-Rubio)
  ! "nq": as "exc" with fxc = Pref^-1 T2 Pref^-1, all of W to first order (doc/greens_function_fxc.md;
  !       Sottile-Olevano-Reining, PRL 91, 056402, Eq. 3; Adragna-Del Sole-Marini, PRB 68, 165108)
- ! "nqs": static Nanoquanta kernel, c S v^H fxc v S = the W part of the coupled BSE, with the
- !        inverse of the pair functions in (transition, G) (SVD); exact when their rank equals
- !        the number of transitions. "nqs-res": the same for the resonant block (TDA kernel)
  character(schlen) :: BS_K_Chi_out="none"
  ! BSEChiSolver: how BSEChiOut computes the BSE response chib(G,G';z): "solve" (default), one
  ! linear solve with z - M per frequency; "diago", one diagonalization of M for all frequencies

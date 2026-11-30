@@ -45,7 +45,6 @@ module TDDFT_Chi_dynamic_m
  public :: TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response
  public :: TDDFT_Chi_mdr_response,TDDFT_Chi_kernel_mdr
  public :: TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel
- public :: TDDFT_Chi_static_nq_kernel
  complex(DP), parameter :: zero=(0._DP,0._DP),one=(1._DP,0._DP),ci=(0._DP,1._DP)
 contains
  !
@@ -613,84 +612,6 @@ contains
    if (present(rcond_P)) rcond_P=rcP
    deallocate(p0,dP1)
  end subroutine TDDFT_Chi_first_order_kernel
- !
- ! BSEChiOut= "nqs"/"nqs-res": the static Nanoquanta kernel with the inverse of the pair
- ! functions taken in (transition, G) (doc/greens_function_fxc.md, "Static Nanoquanta kernel").
- ! A kernel enters the pair-space matrix as (TDDFT_Chi_full_dynamic_response, K_kernel)
- !   Kf(A,B) = c s_A s_B sum_GG' conj(v(G,A)) fxc(G,G') v(G',B),   i.e.  Kf = c S v^H fxc v S.
- ! fxc is chosen so that Kf is Kw, the W part of the BSE matrix ("nq" split, Koff):
- !   fxc = (1/c) (v+)^H H v+,   H = S^-1 Kw S^-1,   v+ = pseudo-inverse of v (SVD)
- ! Then Kf = S P H P S with P = v+ v. With rank(v) = nh (needs ng >= nh) P = 1 and Kf = Kw
- ! exactly: the Casida matrix of this kernel is the BSE matrix and its spectrum is the BSE one.
- ! With rank(v) < nh, Kf is the projection of the W part on the transitions the G basis
- ! represents, and resid = ||Kf - Kw||/||Kw|| measures what is lost. Singular values below
- ! tol times the largest are dropped (rank). No transition energy enters: the kernel is static
- ! and the same for QP and KS energies.
- !
- recursive subroutine TDDFT_Chi_static_nq_kernel(Kw,v,s,c,tol,fxc,rank,sv,resid,ierr)
-   complex(DP), intent(in)  :: Kw(:,:),v(:,:),s(:)
-   real(DP),    intent(in)  :: c,tol
-   complex(DP), intent(out) :: fxc(:,:)
-   integer,     intent(out) :: rank,ierr
-   real(DP),    intent(out) :: sv(2),resid
-   complex(DP), allocatable :: A(:,:),U(:,:),VT(:,:),work(:),vp(:,:),H(:,:),T(:,:),Kf(:,:)
-   real(DP),    allocatable :: sig(:),rwork(:)
-   real(DP) :: nrm
-   integer :: nh,ng,mn,i,j,info,lwork
-   ! ierr: 20 sizes, 21 zero occupation factor, 22 zero vertices, 40 LAPACK
-   ! sv: largest singular value of v, smallest kept over largest
-   fxc=zero; rank=0; sv=0._DP; resid=1._DP
-   nh=size(s); ng=size(v,1)
-   ierr=20
-   if (nh<1.or.ng<1.or.any(shape(Kw)/=(/nh,nh/)).or.size(v,2)/=nh.or.&
-&      any(shape(fxc)/=(/ng,ng/)).or.c<=0._DP.or.tol<0._DP) return
-   ierr=21
-   if (any(abs(s)<=tiny(1._DP))) return
-   mn=min(ng,nh)
-   allocate(A(ng,nh),U(ng,mn),VT(mn,nh),sig(mn),rwork(5*mn),work(1))
-   A=v
-   call zgesvd('S','S',ng,nh,A,ng,sig,U,ng,VT,mn,work,-1,rwork,info)
-   lwork=max(1,int(real(work(1))))
-   deallocate(work)
-   allocate(work(lwork))
-   A=v
-   call zgesvd('S','S',ng,nh,A,ng,sig,U,ng,VT,mn,work,lwork,rwork,info)
-   ierr=40
-   if (info/=0) return
-   ierr=22
-   if (.not.sig(1)>0._DP) return
-   rank=count(sig>tol*sig(1))
-   sv(1)=sig(1)
-   sv(2)=sig(rank)/sig(1)
-   ! v+ = VT^H diag(1/sig) U^H over the kept singular values (nh x ng)
-   allocate(vp(nh,ng),H(nh,nh),T(nh,ng),Kf(nh,nh))
-   do i=1,rank
-     U(:,i)=U(:,i)/sig(i)
-   enddo
-   call zgemm('C','C',nh,ng,rank,one,VT,mn,U,ng,zero,vp,nh)
-   do j=1,nh
-     do i=1,nh
-       H(i,j)=Kw(i,j)/(s(i)*s(j))
-     enddo
-   enddo
-   call zgemm('N','N',nh,ng,nh,one,H,nh,vp,nh,zero,T,nh)
-   call zgemm('C','N',ng,ng,nh,cmplx(1._DP/c,0._DP,kind=DP),vp,nh,T,nh,zero,fxc,ng)
-   ! the matrix this kernel puts in the Casida equation, against the W part
-   deallocate(T)
-   allocate(T(ng,nh))
-   call zgemm('N','N',ng,nh,ng,one,fxc,ng,v,ng,zero,T,ng)
-   call zgemm('C','N',nh,nh,ng,cmplx(c,0._DP,kind=DP),v,ng,T,ng,zero,Kf,nh)
-   do j=1,nh
-     do i=1,nh
-       Kf(i,j)=s(i)*Kf(i,j)*s(j)
-     enddo
-   enddo
-   nrm=sqrt(sum(abs(Kw)**2))
-   resid=sqrt(sum(abs(Kf-Kw)**2))
-   if (nrm>0._DP) resid=resid/nrm
-   deallocate(A,U,VT,sig,rwork,work,vp,H,T,Kf)
-   ierr=0
- end subroutine TDDFT_Chi_static_nq_kernel
  !
  recursive subroutine TDDFT_Chi_kernel_from_response(chi0,chib,d,exch,fxc,P,rcond,ierr,exch_head,rcond_P)
    ! fxc = chi0^-1 - P^-1 with P^-1 = chib^-1 + vbar, vbar = diag(0, d_G^2) when the
