@@ -387,6 +387,11 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
      ! Without an Lkind line both runs use bar; Lkind= "default" is full at q>1 (5.4 change)
      if (index(Chi_G_mode,'BSE-')==1.and.((index(Chi_convention,'(Lkind full)')>0).neqv.STRING_match(BSE_L_kind,"full"))) &
 &      call error('[Chi/BSK] Lkind must match the ndb.Chi export (exchange with or without G=0): '//trim(Chi_convention))
+     ! A static NQS kernel reproduces the coupled BSE ("nqs") or its resonant block ("nqs-res")
+     if (index(Chi_convention,'NQS (resonant only)')==1.and.BS_K_coupling) &
+&      call error('[Chi/BSK] this ndb.Chi (BSEChiOut= "nqs-res") is a resonant-only kernel: use BSEmod= "resonant"')
+     if (index(Chi_convention,'NQS (coupling)')==1.and..not.BS_K_coupling) &
+&      call error('[Chi/BSK] this ndb.Chi (BSEChiOut= "nqs") is a coupling kernel: use BSEmod= "coupling"')
      ! A kernel exported with BSEGinplane is exact only with the exchange on the same G
      if ((index(Chi_G_db,'BSEGinplane')>0).neqv.BS_G_inplane) &
 &      call error('[Chi/BSK] BSEGinplane must match the ndb.Chi export (exchange and fxc on the same G)')

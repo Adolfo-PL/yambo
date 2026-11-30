@@ -17,7 +17,7 @@ program test_chi_dynamic
 &   TDDFT_Chi_pair_response,TDDFT_Chi_pair_bubble,TDDFT_Chi_kernel_from_response,&
 &   TDDFT_Chi_full_response,TDDFT_Chi_full_bubble,TDDFT_Chi_full_dynamic_response,&
 &   TDDFT_Chi_mdr_response,TDDFT_Chi_kernel_mdr,TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel,&
-&   TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response
+&   TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response,TDDFT_Chi_static_nq_kernel
   implicit none
   integer, parameter :: m=3,ng=2*m+1,nt=5
   complex(DP), parameter :: ci=(0._DP,1._DP),zero=(0._DP,0._DP)
@@ -103,6 +103,9 @@ program test_chi_dynamic
 
   call nq_checks(.TRUE.)
   call nq_checks(.FALSE.)
+
+  call nqs_checks(.TRUE.)
+  call nqs_checks(.FALSE.)
 
   call spectral_checks()
 
@@ -887,6 +890,188 @@ contains
       failures=failures+1
     endif
   end subroutine
+
+  subroutine nqs_checks(derived)
+    ! BSEChiOut= "nqs"/"nqs-res" through TDDFT_Chi_static_nq_kernel, on a coupled BSE matrix
+    ! assembled with the rules of K_stored_in_a_big_matrix (derived or explicit anti-resonant
+    ! rows), its W part taken by TDDFT_Chi_exchange_free_split ("nq"), as K_Chi_export does.
+    ! The kernel must put Kf = c S v^H fxc v S into the Casida matrix. References:
+    ! 1. ng >= nh (exact): Kf = W part, rank = nh, resid ~ 0, fxc Hermitian, and the response of
+    !    exchange + kernel (TDDFT_Chi_full_dynamic_response) = the BSE response at three z
+    ! 2. ng < nh: Kf = S P H P S, H = S^-1 W S^-1, P = v^H (v v^H)^-1 v (built here with an
+    !    inverse, not an SVD), resid = ||Kf - W||/||W|| > 0
+    ! 3. resonant rows only (TDA): Kf = W_rr and the TDA response of exchange + kernel = the
+    !    resonant-block BSE response
+    ! 4. error codes: a zero occupation factor (21), wrong sizes (20)
+    logical, intent(in) :: derived
+    integer, parameter :: n=nt,nh=2*nt,ngx=13,ngs=7
+    complex(DP) :: vb(ngx,nh),st(nh),d(ngx),dv(nh),zz(3),r1,r2
+    complex(DP) :: XR(n,n),XC(n,n),XA(n,n),WR(n,n),WC(n,n),WA(n,n)
+    complex(DP) :: M(nh,nh),Wf(nh,nh),Koff(nh,nh),Ed(nh),Wd(nh),f(ngx,ngx),fs(ngs,ngs),fr(ngx,ngx)
+    complex(DP) :: Kf(nh,nh),H(nh,nh),P(nh,nh),vv(ngs,ngs),Kref(nh,nh),F0(ngx,ngx),H0(nh,nh)
+    real(DP) :: Et(nh),fo(nh),c_fac,dev,sv(2),resid,rd
+    logical :: xg(ngx)
+    integer :: i,j,ig,iz,rank,info,mg(ngx)
+    character(10) :: rows
+    rows='explicit'
+    if (derived) rows='derived'
+    c_fac=0.37_DP
+    ! G list: 0, then pairs (+g,-g); derived anti-resonant vertices v_a(G) = conj(v_r(-G))
+    mg(1)=1
+    do ig=2,ngx-1,2
+      mg(ig)=ig+1
+      mg(ig+1)=ig
+    enddo
+    call random_vertices(vb)
+    if (derived) then
+      do i=1,n
+        do ig=1,ngx
+          vb(ig,n+i)=conjg(vb(mg(ig),i))
+        enddo
+      enddo
+    endif
+    do i=1,n
+      fo(i)=0.6_DP+0.05_DP*i
+      Et(i)=0.8_DP+0.35_DP*i
+      if (derived) then
+        fo(n+i)=-fo(i)
+        Et(n+i)=-Et(i)
+      else
+        fo(n+i)=-(0.5_DP+0.07_DP*i)
+        Et(n+i)=-(0.9_DP+0.3_DP*i)
+      endif
+    enddo
+    st(:n)=sqrt(fo(:n))
+    st(n+1:)=ci*sqrt(-fo(n+1:))
+    ! Coulomb factors even in G (cut Coulomb: one imaginary pair)
+    do ig=1,ngx
+      d(ig)=cmplx(1._DP/(0.3_DP+0.2_DP*(ig/2)),0._DP,kind=DP)
+    enddo
+    d(4:5)=cmplx(0._DP,0.7_DP,kind=DP)
+    xg=.TRUE.
+    xg(1)=.FALSE.
+    call random_vertices(Kref(:,1:1))
+    dv=Kref(:,1)
+    ! exchange and W blocks as in nq_checks
+    do j=1,n
+      do i=1,n
+        XR(i,j)=c_fac*st(i)*st(j)*sum(conjg(vb(:,i))*d**2*vb(:,j),mask=xg)
+        XC(i,j)=c_fac*st(i)*sqrt(-fo(n+j))*sum(conjg(vb(:,i))*d**2*vb(:,n+j),mask=xg)
+        XA(i,j)=c_fac*st(n+i)*st(n+j)*sum(conjg(vb(:,n+i))*d**2*vb(:,n+j),mask=xg)
+      enddo
+    enddo
+    call random_matrix(WR)
+    WR=0.1_DP*(WR+conjg(transpose(WR)))
+    call random_matrix(WA)
+    WA=0.1_DP*(WA+conjg(transpose(WA)))
+    call random_matrix(WC)
+    WC=0.1_DP*WC
+    if (derived) WC=0.5_DP*(WC+transpose(WC))
+    do i=1,n
+      WR(i,i)=-0.3_DP-0.02_DP*i
+      WA(i,i)=0.25_DP+0.02_DP*i
+    enddo
+    call assemble_bse(derived,Et,WR,WA,ci*WC,0._DP,Wf)
+    call assemble_bse(derived,Et,XR+WR,XA+WA,ci*(XC+WC),1._DP,M)
+    call TDDFT_Chi_exchange_free_split('nq',M,vb,st,d,xg,c_fac,Et,Koff,Ed,Wd,info)
+    dev=maxval(abs(Koff-Wf))/maxval(abs(Wf))
+    call check('NQS ('//trim(rows)//' rows): W part of the BSE matrix from the split',info,&
+&              cmplx(1._DP+dev,0._DP,kind=DP),(1._DP,0._DP))
+    ! 1. exact regime
+    call TDDFT_Chi_static_nq_kernel(Koff,vb,st,c_fac,1.E-12_DP,f,rank,sv,resid,info)
+    Kf=kf_of(f,vb,st)
+    dev=maxval(abs(Kf-Koff))/maxval(abs(Koff))
+    call check('NQS ('//trim(rows)//' rows, ng >= nh): Casida matrix of the kernel = W part',info,&
+&              cmplx(1._DP+dev,0._DP,kind=DP),(1._DP,0._DP))
+    call check('NQS ('//trim(rows)//' rows, ng >= nh): rank = transitions, residual ~ 0',info,&
+&              cmplx(real(rank,DP)+resid,0._DP,kind=DP),cmplx(real(nh,DP),0._DP,kind=DP))
+    dev=maxval(abs(f-conjg(transpose(f))))/maxval(abs(f))
+    call check('NQS ('//trim(rows)//' rows, ng >= nh): static fxc Hermitian',info,&
+&              cmplx(1._DP+dev,0._DP,kind=DP),(1._DP,0._DP))
+    zz=[cmplx(0._DP,0._DP,kind=DP),cmplx(1.3_DP,0.03_DP,kind=DP),cmplx(-2.1_DP,0.05_DP,kind=DP)]
+    F0=zero
+    H0=M-Koff
+    do iz=1,3
+      call TDDFT_Chi_full_dynamic_response(zz(iz),M,F0,vb,st,c_fac,dv,r1,info)
+      call TDDFT_Chi_full_dynamic_response(zz(iz),H0,f,vb,st,c_fac,dv,r2,info)
+      call check('NQS ('//trim(rows)//' rows, ng >= nh): exchange + kernel response = BSE response',info,r2,r1)
+    enddo
+    ! 2. fewer G than transitions: projection, reference with an explicit inverse
+    call TDDFT_Chi_static_nq_kernel(Koff,vb(:ngs,:),st,c_fac,1.E-12_DP,fs,rank,sv,resid,info)
+    Kf=kf_of(fs,vb(:ngs,:),st)
+    vv=matmul(vb(:ngs,:),conjg(transpose(vb(:ngs,:))))
+    call inv(vv)
+    P=matmul(conjg(transpose(vb(:ngs,:))),matmul(vv,vb(:ngs,:)))
+    do j=1,nh
+      do i=1,nh
+        H(i,j)=Koff(i,j)/(st(i)*st(j))
+      enddo
+    enddo
+    Kref=matmul(P,matmul(H,P))
+    do j=1,nh
+      do i=1,nh
+        Kref(i,j)=st(i)*Kref(i,j)*st(j)
+      enddo
+    enddo
+    dev=maxval(abs(Kf-Kref))/maxval(abs(Kref))
+    call check('NQS ('//trim(rows)//' rows, ng < nh): Kf = S P H P S (projection)',info,&
+&              cmplx(1._DP+dev,0._DP,kind=DP),(1._DP,0._DP))
+    rd=sqrt(sum(abs(Kf-Koff)**2))/sqrt(sum(abs(Koff)**2))
+    call check('NQS ('//trim(rows)//' rows, ng < nh): reported residual',info,&
+&              cmplx(resid,0._DP,kind=DP),cmplx(rd,0._DP,kind=DP))
+    if (rank/=ngs.or.resid<1.E-3_DP) then
+      print *,'FAIL: NQS ng < nh: rank should be ng and the residual clearly nonzero',rank,resid
+      failures=failures+1
+    else
+      print '(a,es9.2)',' PASS: NQS ng < nh: rank = ng and nonzero residual',resid
+    endif
+    ! 3. resonant rows only (TDA)
+    call TDDFT_Chi_static_nq_kernel(Koff(:n,:n),vb(:,:n),st(:n),c_fac,1.E-12_DP,fr,rank,sv,resid,info)
+    Kf(:n,:n)=kf_of(fr,vb(:,:n),st(:n))
+    dev=maxval(abs(Kf(:n,:n)-Koff(:n,:n)))/maxval(abs(Koff(:n,:n)))
+    call check('NQS-res ('//trim(rows)//' rows): Casida matrix of the kernel = W_rr, resid ~ 0',info,&
+&              cmplx(1._DP+dev+resid,0._DP,kind=DP),(1._DP,0._DP))
+    do iz=2,3
+      call TDDFT_Chi_full_dynamic_response(zz(iz),M(:n,:n),F0,vb(:,:n),st(:n),c_fac,dv(:n),r1,info)
+      call TDDFT_Chi_full_dynamic_response(zz(iz),H0(:n,:n),fr,vb(:,:n),st(:n),c_fac,dv(:n),r2,info)
+      call check('NQS-res ('//trim(rows)//' rows): TDA response of exchange + kernel = TDA BSE',info,r2,r1)
+    enddo
+    ! 4. error codes
+    st(3)=zero
+    call TDDFT_Chi_static_nq_kernel(Koff,vb,st,c_fac,1.E-12_DP,f,rank,sv,resid,info)
+    if (info/=21) then
+      print *,'FAIL: NQS zero occupation factor not reported, ierr=',info
+      failures=failures+1
+    else
+      print *,'PASS: NQS zero occupation factor reported'
+    endif
+    st(3)=sqrt(fo(3))
+    call TDDFT_Chi_static_nq_kernel(Koff,vb,st,c_fac,1.E-12_DP,fs,rank,sv,resid,info)
+    if (info/=20) then
+      print *,'FAIL: NQS kernel size mismatch not reported, ierr=',info
+      failures=failures+1
+    else
+      print *,'PASS: NQS kernel size mismatch reported'
+    endif
+  end subroutine
+
+  function kf_of(fk,vk,sk) result(K)
+    ! Kf(A,B) = c s_A s_B sum_GG' conj(v(G,A)) fxc(G,G') v(G',B), written out as loops
+    complex(DP), intent(in) :: fk(:,:),vk(:,:),sk(:)
+    complex(DP) :: K(size(sk),size(sk)),acc
+    integer :: a,b,g1,g2
+    do b=1,size(sk)
+      do a=1,size(sk)
+        acc=zero
+        do g2=1,size(vk,1)
+          do g1=1,size(vk,1)
+            acc=acc+conjg(vk(g1,a))*fk(g1,g2)*vk(g2,b)
+          enddo
+        enddo
+        K(a,b)=0.37_DP*sk(a)*sk(b)*acc
+      enddo
+    enddo
+  end function
 
   subroutine nq_export(mode,Mx,Vt,st,d,xg,c_fac,Et,zz,idx,chi0s,fk,info)
     ! what K_Chi_export does for "nq"/"mdr": the split, then the first-order kernel on idx at zz
