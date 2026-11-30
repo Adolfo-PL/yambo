@@ -1135,8 +1135,21 @@ exact.
 `sbin/chi_tools/jobs/nqs_exact.sh` runs the material check in a BSE folder of
 `exact_kernel.sh`: per mode (resonant only, then coupling) the BSE of `bcp.in` in a 3D
 basis of `NG_RES`/`NG_CPL` RL, the export of `kx_bse.in` at q1 with the NQS mode, and the
-static Casida of `cas0.in` reading it; the Casida starts only if the export reports rank =
-transitions and residual <= 1e-6, and the two spectra must agree within `TOL` (1e-4).
+static Casida of `cas0.in` reading it. The basis is in the job names (`nqr1200_kx`,
+`nqc2400_ref`, ...), so a run at another NG never reuses one at a different basis. The export
+runs first; the BSE and the Casida start only if it reports rank = transitions and residual
+<= 1e-6, and the two spectra must then agree within `TOL` (1e-4). With `FORCE=1` the Casida
+also runs with a projected (not exact) kernel; the spectrum difference is then printed without
+pass/fail. `STAGE=scan` runs only the exports for each NG of `SCAN` (default 1200 2400 3600
+RL, mode `SCAN_MODE`) and tabulates G, rows, rank, singular value ratio, residual and the
+response check in `prod/nqs_scan.txt`. The export's frequency loop holds 8 NG x NG
+double-complex matrices per OpenMP thread (about 80 GB at 3600 RL with 48 threads); the
+script stops before running a basis whose estimate exceeds 80% of the job memory.
+
+First material run (WS2 24x24, bands 13-15, resonant only, 1200 RL = 1211 3D G): rank 247 of
+1152 transitions, residual 0.788. The pair functions of neighbouring k are nearly linearly
+dependent, so the singular values fall below the 1e-6 cut long before N_G reaches N_t; the
+scan measures how the rank grows with the basis.
 
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more
 G than transitions, Kf = W to 3e-15, rank = transitions, fxc Hermitian, and the response of
@@ -1145,8 +1158,8 @@ Kf equals S P H P S built with an explicit inverse and the reported residual is 
 one; resonant rows alone reproduce the TDA BSE; error codes for a zero occupation factor and
 for wrong sizes. Six mutations of the routine (no S^-1, conj(s), transpose instead of the
 conjugate transpose, no 1/c, singular values not inverted, residual not normalized) each fail
-2 to 20 checks. `K_Chi_export.F` with these modes compiles against stub modules; it has not
-been run on a material.
+2 to 20 checks. `K_Chi_export.F` with these modes compiles against stub modules; on the
+cluster it ran on WS2 (above).
 
 #### Literature checks
 
