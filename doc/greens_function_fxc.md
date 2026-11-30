@@ -1132,6 +1132,12 @@ without `BSEGinplane`. WS2 counts: 24x24, one valence and two conduction bands, 
 dependent (the reason for `BSEGinplane`); the rank and the residual say whether the kernel is
 exact.
 
+`sbin/chi_tools/jobs/nqs_exact.sh` runs the material check in a BSE folder of
+`exact_kernel.sh`: per mode (resonant only, then coupling) the BSE of `bcp.in` in a 3D
+basis of `NG_RES`/`NG_CPL` RL, the export of `kx_bse.in` at q1 with the NQS mode, and the
+static Casida of `cas0.in` reading it; the Casida starts only if the export reports rank =
+transitions and residual <= 1e-6, and the two spectra must agree within `TOL` (1e-4).
+
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more
 G than transitions, Kf = W to 3e-15, rank = transitions, fxc Hermitian, and the response of
 exchange + kernel equals the BSE response at three frequencies (Casida = BSE); with fewer G,
