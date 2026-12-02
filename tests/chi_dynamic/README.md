@@ -45,6 +45,16 @@ projection, and A, B are the residual vectors of the diagonalization solver.
    W part of the BSE, the kernel is Hermitian and exchange + kernel gives the BSE response;
    with fewer G it is the projection S P H P S (reference with an explicit inverse) and the
    residual is reported; the resonant rows alone give the TDA BSE; error codes.
+9. `BSEChiOut= "nqsg-res"` (`TDDFT_Chi_perG_inverse`, `TDDFT_Chi_static_nq_contract`): the per-G
+   inverse is the entry Y(ic(t), iv(t)) of each X(:,:,G)^-1 (one band each and two bands each,
+   against zgetri per G); with no cross-k pairs (diagonal X) it is 1/v element by element; the
+   reported ||vp v - 1||; the contraction gives Kf = S P^H H P S with P = vp v and its residual,
+   and with the pseudo-inverse of a full-rank v it is the "nqs" kernel; error codes for a
+   singular X(:,:,G) and an index outside X. Mutations (indices of the inverse swapped, no
+   conjugate in the contraction, identity not subtracted in the deviation) each fail 1 to 23
+   checks. The cross-k pair functions themselves (`K_Chi_cross_pairs`, wavefunctions and FFT)
+   are not covered here: on a material, K_Chi_export compares their k1 = k2 entries with the
+   Chi vertices and stops above 1e-5.
 7. `BSEChiSolver= "diago"`: `TDDFT_Chi_spectral_setup` and `TDDFT_Chi_spectral_response` against
    `TDDFT_Chi_full_response` (the default "solve"), G-resolved, at z = 0 and on the real axis with a
    broadening: on a stable coupled matrix in yambo's storage (anti-resonant rows derived from the

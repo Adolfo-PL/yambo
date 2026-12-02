@@ -37,6 +37,7 @@ module BS
  ! "nqs": static Nanoquanta kernel, c S v^H fxc v S = the W part of the coupled BSE, with the
  !        inverse of the pair functions in (transition, G) (SVD); exact when their rank equals
  !        the number of transitions. "nqs-res": the same for the resonant block (TDA kernel)
+ ! "nqsg-res": as "nqs-res" with the inverse taken per G over all (v k1, c k2) pairs (UCF slides)
  character(schlen) :: BS_K_Chi_out="none"
  ! BSEChiSolver: how BSEChiOut computes the BSE response chib(G,G';z): "solve" (default), one
  ! linear solve with z - M per frequency; "diago", one diagonalization of M for all frequencies

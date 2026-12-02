@@ -469,7 +469,7 @@ chi_Casida = [chi0^-1 - vbar - f_xc]^-1 = [chi0^-1 - vbar - chi0^-1 + chib^-1 + 
 
 Classified at file level. "Detailed" means the sections above; "summary" means classified here only.
 
-### 7.1 New Fortran files (14)
+### 7.1 New Fortran files (15)
 
 | file | tier | what it is | depth |
 | --- | --- | --- | --- |
@@ -487,6 +487,7 @@ Classified at file level. "Detailed" means the sections above; "summary" means c
 | `src/io/io_W.F` | A10 | `ndb.W` I/O | summary: no numerics |
 | `src/modules/mod_Wpot.F` | D | data module for `ndb.W` | summary |
 | `src/qp/W_Sigma_check.F` | B, D | recomputes `Sigma_c` from `ndb.W` and compares it with `QP_ppa_cohsex`: a consistency check | summary |
+| `src/bse/K_Chi_cross_pairs.F` | B1, D | `"nqsg-res"`: valence-conduction pair functions of all k pairs, with Yambo's W-term indexing (`qindx_B`) and `scatter_Bamp` as for the vertices (B1); the per-G reading of the UCF slides (doc/greens_function_fxc.md, "Per-G inverse") | summary |
 
 ### 7.2 Edited upstream files (36 source files)
 

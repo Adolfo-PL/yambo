@@ -17,7 +17,8 @@ program test_chi_dynamic
 &   TDDFT_Chi_pair_response,TDDFT_Chi_pair_bubble,TDDFT_Chi_kernel_from_response,&
 &   TDDFT_Chi_full_response,TDDFT_Chi_full_bubble,TDDFT_Chi_full_dynamic_response,&
 &   TDDFT_Chi_mdr_response,TDDFT_Chi_kernel_mdr,TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel,&
-&   TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response,TDDFT_Chi_static_nq_kernel
+&   TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response,TDDFT_Chi_static_nq_kernel,&
+&   TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse
   implicit none
   integer, parameter :: m=3,ng=2*m+1,nt=5
   complex(DP), parameter :: ci=(0._DP,1._DP),zero=(0._DP,0._DP)
@@ -106,6 +107,8 @@ program test_chi_dynamic
 
   call nqs_checks(.TRUE.)
   call nqs_checks(.FALSE.)
+
+  call nqsg_checks()
 
   call spectral_checks()
 
@@ -1052,6 +1055,165 @@ contains
       failures=failures+1
     else
       print *,'PASS: NQS kernel size mismatch reported'
+    endif
+  end subroutine
+
+  subroutine nqsg_checks()
+    ! BSEChiOut= "nqsg-res": TDDFT_Chi_perG_inverse and TDDFT_Chi_static_nq_contract. References:
+    ! 1. one valence and one conduction band: vp(t,G) = [X(:,:,G)^-1](t,t), each X(:,:,G) inverted
+    !    here with zgetri; dev = ||vp v - 1||/sqrt(nh) computed here
+    ! 2. X(:,:,G) diagonal (no cross-k pairs): vp = 1/v element by element (reading (a))
+    ! 3. two valence and two conduction bands: vp(t,G) = Y(ic(t),iv(t)), Y = X(:,:,G)^-1, for
+    !    transitions whose indices are not the diagonal of X
+    ! 4. the contraction with this vp: Kf = c S v^H fxc v S = S P^H H P S, P = vp v, H = S^-1 W S^-1
+    !    (Kf built with loops, the reference with matmul), and its residual
+    ! 5. the contraction with the SVD pseudo-inverse of full-rank v = the "nqs" kernel
+    ! 6. error codes: a singular X(:,:,G) (23), an index outside X (20)
+    integer, parameter :: nk=4,na=nk,ngx=6,nb=2,nab=2*nb,nh2=nb*nb*nb
+    complex(DP) :: X(na,na,ngx),Y(na,na),vp(na,ngx),vref(na,ngx),v(ngx,na),P(na,na),Kw(na,na)
+    complex(DP) :: H(na,na),Kf(na,na),Kref(na,na),fx(ngx,ngx),f2(ngx,ngx),st(na)
+    complex(DP) :: X2(nab,nab,ngx),vp2(nh2,ngx),vr2(nh2,ngx)
+    real(DP) :: rcmin,dev,dref,resid,rd,sv(2),c_fac
+    integer :: iv(na),ic(na),iv2(nh2),ic2(nh2),t,ig,i,j,k,a,b,info,rank
+    c_fac=0.37_DP
+    do t=1,na
+      iv(t)=t
+      ic(t)=t
+      st(t)=cmplx(sqrt(0.7_DP+0.05_DP*t),0._DP,kind=DP)
+    enddo
+    do ig=1,ngx
+      call random_matrix(X(:,:,ig))
+      do t=1,na
+        X(t,t,ig)=X(t,t,ig)+cmplx(1.5_DP,0._DP,kind=DP)
+      enddo
+    enddo
+    ! 1.
+    call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
+    do ig=1,ngx
+      Y=X(:,:,ig)
+      call inv(Y)
+      do t=1,na
+        vref(t,ig)=Y(t,t)
+      enddo
+      v(ig,:)=[(X(t,t,ig),t=1,na)]
+    enddo
+    rd=maxval(abs(vp-vref))/maxval(abs(vref))
+    call check('NQSG: vp(t,G) = diagonal of the inverse of each X(:,:,G)',info,cmplx(1._DP+rd,0._DP,kind=DP),&
+&              (1._DP,0._DP))
+    P=matmul(vp,v)
+    do t=1,na
+      P(t,t)=P(t,t)-(1._DP,0._DP)
+    enddo
+    dref=sqrt(sum(abs(P)**2)/real(na,DP))
+    call check('NQSG: reported ||vp v - 1||/sqrt(nh)',info,cmplx(dev,0._DP,kind=DP),cmplx(dref,0._DP,kind=DP))
+    if (dev<1.E-3_DP.or.rcmin<=0._DP.or.rcmin>1._DP) then
+      print *,'FAIL: NQSG: with cross-k pairs vp v should differ from 1, and 0 < rcmin <= 1',dev,rcmin
+      failures=failures+1
+    else
+      print '(a,2es10.2)',' PASS: NQSG: vp v /= 1 with cross-k pairs; rcmin in (0,1]',dev,rcmin
+    endif
+    ! 2.
+    Y=X(:,:,1)
+    do ig=1,ngx
+      do j=1,na
+        do i=1,na
+          if (i/=j) X(i,j,ig)=zero
+        enddo
+      enddo
+    enddo
+    call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
+    do ig=1,ngx
+      do t=1,na
+        vref(t,ig)=1._DP/X(t,t,ig)
+      enddo
+    enddo
+    rd=maxval(abs(vp-vref))/maxval(abs(vref))
+    call check('NQSG: diagonal X(:,:,G) (no cross-k pairs): vp = 1/v element by element',info,&
+&              cmplx(1._DP+rd,0._DP,kind=DP),(1._DP,0._DP))
+    ! 3. states i = (k, band): valence (k,1..nb) and conduction (k,1..nb); t = (k, v, c)
+    do ig=1,ngx
+      call random_matrix(X2(:,:,ig))
+      do i=1,nab
+        X2(i,i,ig)=X2(i,i,ig)+cmplx(2._DP,0._DP,kind=DP)
+      enddo
+    enddo
+    t=0
+    do k=1,2
+      do a=1,nb
+        do b=1,nb
+          t=t+1
+          iv2(t)=(k-1)*nb+a
+          ic2(t)=(k-1)*nb+b
+        enddo
+      enddo
+    enddo
+    call TDDFT_Chi_perG_inverse(X2,iv2,ic2,vp2,rcmin,dev,info)
+    do ig=1,ngx
+      Y=X2(:,:,ig)
+      call inv(Y)
+      do t=1,nh2
+        vr2(t,ig)=Y(ic2(t),iv2(t))
+      enddo
+    enddo
+    rd=maxval(abs(vp2-vr2))/maxval(abs(vr2))
+    call check('NQSG: two bands each: vp(t,G) = Y(ic(t),iv(t))',info,cmplx(1._DP+rd,0._DP,kind=DP),&
+&              (1._DP,0._DP))
+    ! 4. the contraction, on the cross-pair vp of 1.
+    do ig=1,ngx
+      call random_matrix(X(:,:,ig))
+      do t=1,na
+        X(t,t,ig)=X(t,t,ig)+cmplx(1.5_DP,0._DP,kind=DP)
+      enddo
+      v(ig,:)=[(X(t,t,ig),t=1,na)]
+    enddo
+    call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
+    call random_matrix(Kw)
+    Kw=0.1_DP*(Kw+conjg(transpose(Kw)))
+    call TDDFT_Chi_static_nq_contract(Kw,v,vp,st,c_fac,fx,resid,info)
+    Kf=kf_of(fx,v,st)
+    P=matmul(vp,v)
+    do j=1,na
+      do i=1,na
+        H(i,j)=Kw(i,j)/(st(i)*st(j))
+      enddo
+    enddo
+    Kref=matmul(conjg(transpose(P)),matmul(H,P))
+    do j=1,na
+      do i=1,na
+        Kref(i,j)=st(i)*Kref(i,j)*st(j)
+      enddo
+    enddo
+    rd=maxval(abs(Kf-Kref))/maxval(abs(Kref))
+    call check('NQSG: contraction: Kf = S P^H H P S, P = vp v',info,cmplx(1._DP+rd,0._DP,kind=DP),(1._DP,0._DP))
+    rd=sqrt(sum(abs(Kf-Kw)**2))/sqrt(sum(abs(Kw)**2))
+    call check('NQSG: contraction: reported residual',info,cmplx(resid,0._DP,kind=DP),cmplx(rd,0._DP,kind=DP))
+    rd=maxval(abs(fx-conjg(transpose(fx))))/maxval(abs(fx))
+    call check('NQSG: static fxc Hermitian',info,cmplx(1._DP+rd,0._DP,kind=DP),(1._DP,0._DP))
+    ! 5. the contraction with the pseudo-inverse of a full-rank v is the "nqs" kernel
+    call TDDFT_Chi_static_nq_kernel(Kw,v,st,c_fac,1.E-12_DP,f2,rank,sv,resid,info)
+    Y=matmul(conjg(transpose(v)),v)
+    call inv(Y)
+    vp=matmul(Y,conjg(transpose(v)))
+    call TDDFT_Chi_static_nq_contract(Kw,v,vp,st,c_fac,fx,rd,info)
+    rd=maxval(abs(fx-f2))/maxval(abs(f2))
+    call check('NQSG: contraction with (v^H v)^-1 v^H = the "nqs" kernel (full rank)',info,&
+&              cmplx(1._DP+rd+resid,0._DP,kind=DP),(1._DP,0._DP))
+    ! 6.
+    X(:,:,3)=zero
+    call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
+    if (info/=23) then
+      print *,'FAIL: NQSG singular pair matrix not reported, ierr=',info
+      failures=failures+1
+    else
+      print *,'PASS: NQSG singular pair matrix reported'
+    endif
+    ic(2)=na+1
+    call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
+    if (info/=20) then
+      print *,'FAIL: NQSG index outside the pair matrix not reported, ierr=',info
+      failures=failures+1
+    else
+      print *,'PASS: NQSG index outside the pair matrix reported'
     endif
   end subroutine
 

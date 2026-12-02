@@ -69,8 +69,9 @@ subroutine K_driver_init(what,iq,Ken,Xk)
 &  call error('[Chi/BSK] BSEChiSolver must be "solve" or "diago"')
  if (trim(BS_K_Chi_out)/='none') then
    if (trim(BS_K_Chi_out)/='exc'.and.trim(BS_K_Chi_out)/='full'.and.trim(BS_K_Chi_out)/='mdr'.and.&
-&      trim(BS_K_Chi_out)/='nq'.and.trim(BS_K_Chi_out)/='nqs'.and.trim(BS_K_Chi_out)/='nqs-res') &
-&    call error('[Chi/BSK] BSEChiOut must be "none", "exc", "full", "mdr", "nq", "nqs" or "nqs-res"')
+&      trim(BS_K_Chi_out)/='nq'.and.trim(BS_K_Chi_out)/='nqs'.and.trim(BS_K_Chi_out)/='nqs-res'.and.&
+&      trim(BS_K_Chi_out)/='nqsg-res') &
+&    call error('[Chi/BSK] BSEChiOut must be "none", "exc", "full", "mdr", "nq", "nqs", "nqs-res" or "nqsg-res"')
    if (BS_K_is_Chi) call error('[Chi/BSK] BSEChiOut exports a kernel from a BSE: use BSKmod= "SEX" (or Hartree), not "CHI"')
    if (.not.BS_K_coupling) call error('[Chi/BSK] BSEChiOut needs BSEmod= "coupling": only the coupled response is a physical P')
    if (have_gpu) call error('[Chi/BSK] BSEChiOut: CPU build only')

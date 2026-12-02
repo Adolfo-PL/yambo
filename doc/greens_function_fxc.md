@@ -1151,6 +1151,65 @@ First material run (WS2 24x24, bands 13-15, resonant only, 1200 RL = 1211 3D G):
 dependent, so the singular values fall below the 1e-6 cut long before N_G reaches N_t; the
 scan measures how the rank grows with the basis.
 
+| basis (RL) | G | rank of 1152 | residual | static Casida, lowest exciton | binding |
+| --- | --- | --- | --- | --- | --- |
+| BSE (1200 RL) | 1211 | - | - | 2.405 eV | 0.519 eV |
+| 1200 | 1211 | 247 | 0.788 | 2.490 eV | 0.434 eV |
+| 2400 | 2423 | 272 | 0.771 | not run | - |
+| 3600 | 3607 | 275 | 0.769 | 2.478 eV | 0.446 eV |
+
+(QP energies, gap of the window 2.924 eV; Casida with `FORCE=1`.) The rank saturates near 275:
+no static kernel of the form f(G,G') can do better, since its Casida matrix c S v^H f v S has
+at most the rank of v. The projected kernel keeps 84-86% of the binding of the A exciton and
+loses the second bright peak (2.61 eV in the BSE).
+
+Options of `nqs_exact.sh` for the setup of the UCF slides (24x24, one valence and one
+conduction band, DFT energies, TDA): `BANDS=13-14` sets `BSEBands` in all three inputs, `QP=0`
+removes `KfnQPdb`/`KfnQP_E`; both go into the job names (`nqr1200_b13_14_ks_kx`).
+
+#### Per-G inverse: `BSEChiOut= "nqsg-res"`
+
+The slides define Phi^-1 by inverting, at each G, the square matrix of the pair functions of all
+valence states (v, k1) and conduction states (c, k2), (n_k n_v) x (n_k n_c), then using its
+entries for the transitions k2 = k1 + q. "nqsg-res" computes that reading, to compare it with
+the (transition, G) inverse of "nqs-res" (doc: reading (b) against reading (c)).
+
+- `K_Chi_cross_pairs.F`: X(i1, i2, G) = conj <c k2| e^{i(q+G).r} |v k1> for every pair, with
+  k2 - k1 = q + G0 from `qindx_B` (q on Yambo's q grid in the BZ, as for the W term) and
+  `scatter_Bamp` with the identity rotation of q: plane waves q + G of the pair's own momentum.
+  The convention is that of the Chi vertices (conj of rhotw with is = c, os = v), so the
+  k1 = k2 entries are the vertices of the transitions; the export compares them at G > 0
+  (report line below; it stops above 1e-5) and takes the G = 0 element (the optical head) from
+  the vertices. OpenMP over the pairs, one collision per thread as in `X_irredux`.
+- `TDDFT_Chi_perG_inverse`: for each G, Y = X(:,:,G)^-1 (zgetrf/zgetri) and
+  vp(t, G) = Y(ic(t), iv(t)), the entry of the inverse for transition t. It reports the
+  smallest reciprocal condition number over G and ||vp v - 1||/sqrt(N_t): the per-G inverse
+  does not satisfy sum_G vp(t,G) v(G,t') = delta_tt', the condition of slide 1.
+- `TDDFT_Chi_static_nq_contract`: f = (1/c) vp^H S^-1 W S^-1 vp, the same contraction as
+  "nqs-res" (which calls it after its SVD), so the two kernels differ only in vp. Its Casida
+  matrix is S P^H H P S with P = vp v; the residual |Kf - W|/|W| is reported.
+
+Choices the slides leave open, made here: the plane waves of a cross pair are q + G with q the
+Yambo grid point of k2 - k1 (with "G" alone the cross pairs would vanish unless k2 - k1 is a
+reciprocal vector); the second Phi^-1 of the kernel carries a complex conjugate, as in "nqs"
+(f Hermitian); the occupation factor is 1/sqrt(f_t f_t'), equal to the slides' 1/(f_v - f_c)
+in an insulator. Restrictions: optical q (`BSEQptR 1 | 1`), resonant rows (TDA), as many
+valence as conduction states and no transition dropped by the window, norm-conserving
+pseudopotentials, one MPI task. Memory: the pairs on the kernel G set, 16 N_t^2 N_G bytes
+(6.4 GB for 576 transitions and 1211 G). Report lines:
+
+```text
+[Chi/BSK] NQSG: transitions (rows), G vectors, all (v k1, c k2) pairs
+[Chi/BSK] NQSG: diagonal of the pair matrices vs the Chi vertices (G>0, max relative difference)
+[Chi/BSK] NQSG: smallest rcond of the per-G pair matrices, |Phi+ Phi - 1|/|1|, residual |Kf - W|/|W|
+[Chi/BSK] NQS: response of E + Kf vs the exchange-free BSE response (max relative difference)
+```
+
+`nqs_exact.sh METHOD=b` runs it (with `BANDS` of one valence and one conduction band): export
+`nqrg<NG><s>_kx`, the same BSE reference as METHOD=c, and the Casida, which always runs (the
+kernel is never exact) and is compared without pass/fail. Tests: `tests/chi_dynamic`,
+`nqsg_checks`. Not run on a material yet.
+
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more
 G than transitions, Kf = W to 3e-15, rank = transitions, fxc Hermitian, and the response of
 exchange + kernel equals the BSE response at three frequencies (Casida = BSE); with fewer G,

@@ -45,7 +45,7 @@ module TDDFT_Chi_dynamic_m
  public :: TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response
  public :: TDDFT_Chi_mdr_response,TDDFT_Chi_kernel_mdr
  public :: TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel
- public :: TDDFT_Chi_static_nq_kernel
+ public :: TDDFT_Chi_static_nq_kernel,TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse
  complex(DP), parameter :: zero=(0._DP,0._DP),one=(1._DP,0._DP),ci=(0._DP,1._DP)
 contains
  !
@@ -633,10 +633,9 @@ contains
    complex(DP), intent(out) :: fxc(:,:)
    integer,     intent(out) :: rank,ierr
    real(DP),    intent(out) :: sv(2),resid
-   complex(DP), allocatable :: A(:,:),U(:,:),VT(:,:),work(:),vp(:,:),H(:,:),T(:,:),Kf(:,:)
+   complex(DP), allocatable :: A(:,:),U(:,:),VT(:,:),work(:),vp(:,:)
    real(DP),    allocatable :: sig(:),rwork(:)
-   real(DP) :: nrm
-   integer :: nh,ng,mn,i,j,info,lwork
+   integer :: nh,ng,mn,i,info,lwork
    ! ierr: 20 sizes, 21 zero occupation factor, 22 zero vertices, 40 LAPACK
    ! sv: largest singular value of v, smallest kept over largest
    fxc=zero; rank=0; sv=0._DP; resid=1._DP
@@ -663,11 +662,39 @@ contains
    sv(1)=sig(1)
    sv(2)=sig(rank)/sig(1)
    ! v+ = VT^H diag(1/sig) U^H over the kept singular values (nh x ng)
-   allocate(vp(nh,ng),H(nh,nh),T(nh,ng),Kf(nh,nh))
+   allocate(vp(nh,ng))
    do i=1,rank
      U(:,i)=U(:,i)/sig(i)
    enddo
    call zgemm('C','C',nh,ng,rank,one,VT,mn,U,ng,zero,vp,nh)
+   call TDDFT_Chi_static_nq_contract(Kw,v,vp,s,c,fxc,resid,ierr)
+   deallocate(A,U,VT,sig,rwork,work,vp)
+ end subroutine TDDFT_Chi_static_nq_kernel
+ !
+ ! The second half of the static Nanoquanta kernel, for any "inverse" vp (nh x ng) of the pair
+ ! functions v (ng x nh): the SVD pseudo-inverse ("nqs", above) or the per-G inverse ("nqsg",
+ ! TDDFT_Chi_perG_inverse). With H = S^-1 Kw S^-1
+ !   fxc = (1/c) vp^H H vp,   Kf = c S v^H fxc v S = S P^H H P S,   P = vp v,
+ ! so Kf = Kw exactly when P = 1, and resid = ||Kf - Kw||/||Kw|| measures the rest.
+ ! ierr: 20 sizes, 21 zero occupation factor
+ !
+ recursive subroutine TDDFT_Chi_static_nq_contract(Kw,v,vp,s,c,fxc,resid,ierr)
+   complex(DP), intent(in)  :: Kw(:,:),v(:,:),vp(:,:),s(:)
+   real(DP),    intent(in)  :: c
+   complex(DP), intent(out) :: fxc(:,:)
+   real(DP),    intent(out) :: resid
+   integer,     intent(out) :: ierr
+   complex(DP), allocatable :: H(:,:),T(:,:),Kf(:,:)
+   real(DP) :: nrm
+   integer  :: nh,ng,i,j
+   fxc=zero; resid=1._DP
+   nh=size(s); ng=size(v,1)
+   ierr=20
+   if (nh<1.or.ng<1.or.any(shape(Kw)/=(/nh,nh/)).or.size(v,2)/=nh.or.any(shape(vp)/=(/nh,ng/)).or.&
+&      any(shape(fxc)/=(/ng,ng/)).or.c<=0._DP) return
+   ierr=21
+   if (any(abs(s)<=tiny(1._DP))) return
+   allocate(H(nh,nh),T(nh,ng),Kf(nh,nh))
    do j=1,nh
      do i=1,nh
        H(i,j)=Kw(i,j)/(s(i)*s(j))
@@ -688,9 +715,86 @@ contains
    nrm=sqrt(sum(abs(Kw)**2))
    resid=sqrt(sum(abs(Kf-Kw)**2))
    if (nrm>0._DP) resid=resid/nrm
-   deallocate(A,U,VT,sig,rwork,work,vp,H,T,Kf)
+   deallocate(H,T,Kf)
    ierr=0
- end subroutine TDDFT_Chi_static_nq_kernel
+ end subroutine TDDFT_Chi_static_nq_contract
+ !
+ ! BSEChiOut= "nqsg-res": the inverse of the pair functions taken per G, as on the UCF slides
+ ! (Phi(k1 v1; k2 c2; G) -> Phi^-1, an (n_k n_v) x (n_k n_c) matrix at each G).
+ ! X(:,:,G) is the square matrix of the pair functions of all (valence state i1, conduction
+ ! state i2) pairs at plane wave G, in the convention of the Chi vertices: X(iv(t),ic(t),G) is
+ ! v(G,t) for the transitions t of the BSE. For each G separately,
+ !   Y = X(:,:,G)^-1,   vp(t,G) = Y(ic(t),iv(t)),
+ ! the entry of the inverse that belongs to transition t (sum_i2 X(i1,i2) Y(i2,i1') = delta).
+ ! It inverts within one G: sum_G vp(t,G) v(G,t') = delta_tt' does not follow, and
+ ! dev = ||vp v - 1||/||1|| (Frobenius, ||1|| = sqrt(nh)) says how far it is.
+ ! rcmin: the smallest reciprocal condition number (1-norm) of the X(:,:,G).
+ ! ierr: 20 sizes or indices, 23 a singular X(:,:,G), 40 LAPACK
+ !
+ recursive subroutine TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,ierr)
+   complex(DP), intent(in)  :: X(:,:,:)
+   integer,     intent(in)  :: iv(:),ic(:)
+   complex(DP), intent(out) :: vp(:,:)
+   real(DP),    intent(out) :: rcmin,dev
+   integer,     intent(out) :: ierr
+   complex(DP), allocatable :: Y(:,:),work(:),cw(:),P(:,:)
+   real(DP),    allocatable :: rw(:)
+   integer,     allocatable :: ipiv(:)
+   real(DP) :: anorm,rc
+   integer  :: na,ng,nh,ig,t,i,info,lwork,err_g
+   vp=zero; rcmin=0._DP; dev=1._DP
+   na=size(X,1); ng=size(X,3); nh=size(iv)
+   ierr=20
+   if (na<1.or.ng<1.or.nh<1.or.size(X,2)/=na.or.size(ic)/=nh.or.any(shape(vp)/=(/nh,ng/))) return
+   if (any(iv<1).or.any(iv>na).or.any(ic<1).or.any(ic>na)) return
+   lwork=64*na
+   rcmin=huge(1._DP)
+   err_g=0
+   !$omp parallel default(shared) private(ig,Y,ipiv,work,cw,rw,anorm,rc,info,t)
+   allocate(Y(na,na),ipiv(na),work(lwork),cw(2*na),rw(2*na))
+   !$omp do schedule(dynamic) reduction(min:rcmin) reduction(max:err_g)
+   do ig=1,ng
+     Y=X(:,:,ig)
+     anorm=maxval(sum(abs(Y),dim=1))
+     call zgetrf(na,na,Y,na,ipiv,info)
+     if (info>0) then
+       err_g=max(err_g,23)
+       cycle
+     else if (info<0) then
+       err_g=max(err_g,40)
+       cycle
+     endif
+     call zgecon('1',na,Y,na,anorm,rc,cw,rw,info)
+     if (info/=0) err_g=max(err_g,40)
+     rcmin=min(rcmin,rc)
+     call zgetri(na,Y,na,ipiv,work,lwork,info)
+     if (info/=0) then
+       err_g=max(err_g,40)
+       cycle
+     endif
+     do t=1,nh
+       vp(t,ig)=Y(ic(t),iv(t))
+     enddo
+   enddo
+   !$omp end do
+   deallocate(Y,ipiv,work,cw,rw)
+   !$omp end parallel
+   ierr=err_g
+   if (ierr/=0) return
+   ! vp v - 1, with v(G,t) = X(iv(t),ic(t),G)
+   allocate(P(nh,nh))
+   P=zero
+   do t=1,nh
+     do i=1,nh
+       do ig=1,ng
+         P(i,t)=P(i,t)+vp(i,ig)*X(iv(t),ic(t),ig)
+       enddo
+     enddo
+     P(t,t)=P(t,t)-one
+   enddo
+   dev=sqrt(sum(abs(P)**2)/real(nh,DP))
+   deallocate(P)
+ end subroutine TDDFT_Chi_perG_inverse
  !
  recursive subroutine TDDFT_Chi_kernel_from_response(chi0,chib,d,exch,fxc,P,rcond,ierr,exch_head,rcond_P)
    ! fxc = chi0^-1 - P^-1 with P^-1 = chib^-1 + vbar, vbar = diag(0, d_G^2) when the
