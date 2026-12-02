@@ -96,7 +96,9 @@ SUM=$P/nqs_exact_summary.txt
 # --- the fork: the NQS kernel, and a binary built after it ---
 grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null || {
   echo "!!! $YSRC lacks BSEChiOut= \"nqs\": git pull there (branch claude/nbd-file-generation-path-yidcr2)"; exit 1; }
-for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F; do
+[ $METHOD = b ] && { grep -q "TDDFT_Chi_perG_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null &&
+  [ -f $YSRC/src/bse/K_Chi_cross_pairs.F ] || { echo "!!! $YSRC lacks BSEChiOut= \"nqsg-res\" (METHOD=b): git pull there"; exit 1; }; }
+for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F); do
   [ "$(which yambo)" -nt $YSRC/$f ] || { echo "!!! $(which yambo) is older than $YSRC/$f: make yambo"; exit 1; }
 done
 python3 -c "import numpy" 2>/dev/null || { echo "!!! python3 lacks numpy (spectrum comparison)"; exit 1; }
