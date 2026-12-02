@@ -46,6 +46,7 @@ module TDDFT_Chi_dynamic_m
  public :: TDDFT_Chi_mdr_response,TDDFT_Chi_kernel_mdr
  public :: TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel
  public :: TDDFT_Chi_static_nq_kernel,TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse
+ public :: TDDFT_Chi_elementwise_inverse
  complex(DP), parameter :: zero=(0._DP,0._DP),one=(1._DP,0._DP),ci=(0._DP,1._DP)
 contains
  !
@@ -729,14 +730,17 @@ contains
  ! It inverts within one G: sum_G vp(t,G) v(G,t') = delta_tt' does not follow, and
  ! dev = ||vp v - 1||/||1|| (Frobenius, ||1|| = sqrt(nh)) says how far it is.
  ! rcmin: the smallest reciprocal condition number (1-norm) of the X(:,:,G).
+ ! Optional, per G: rc_g, that rcond; vp_g, max_t |vp(t,G)| |v(G,t)| (how much the inverse
+ ! entries exceed the 1/v of reading (a), 1 for a diagonal X).
  ! ierr: 20 sizes or indices, 23 a singular X(:,:,G), 40 LAPACK
  !
- recursive subroutine TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,ierr)
+ recursive subroutine TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,ierr,rc_g,vp_g)
    complex(DP), intent(in)  :: X(:,:,:)
    integer,     intent(in)  :: iv(:),ic(:)
    complex(DP), intent(out) :: vp(:,:)
    real(DP),    intent(out) :: rcmin,dev
    integer,     intent(out) :: ierr
+   real(DP),    intent(out), optional :: rc_g(:),vp_g(:)
    complex(DP), allocatable :: Y(:,:),work(:),cw(:),P(:,:)
    real(DP),    allocatable :: rw(:)
    integer,     allocatable :: ipiv(:)
@@ -747,6 +751,14 @@ contains
    ierr=20
    if (na<1.or.ng<1.or.nh<1.or.size(X,2)/=na.or.size(ic)/=nh.or.any(shape(vp)/=(/nh,ng/))) return
    if (any(iv<1).or.any(iv>na).or.any(ic<1).or.any(ic>na)) return
+   if (present(rc_g)) then
+     if (size(rc_g)/=ng) return
+     rc_g=0._DP
+   endif
+   if (present(vp_g)) then
+     if (size(vp_g)/=ng) return
+     vp_g=0._DP
+   endif
    lwork=64*na
    rcmin=huge(1._DP)
    err_g=0
@@ -767,6 +779,7 @@ contains
      call zgecon('1',na,Y,na,anorm,rc,cw,rw,info)
      if (info/=0) err_g=max(err_g,40)
      rcmin=min(rcmin,rc)
+     if (present(rc_g)) rc_g(ig)=rc
      call zgetri(na,Y,na,ipiv,work,lwork,info)
      if (info/=0) then
        err_g=max(err_g,40)
@@ -774,6 +787,7 @@ contains
      endif
      do t=1,nh
        vp(t,ig)=Y(ic(t),iv(t))
+       if (present(vp_g)) vp_g(ig)=max(vp_g(ig),abs(vp(t,ig)*X(iv(t),ic(t),ig)))
      enddo
    enddo
    !$omp end do
@@ -795,6 +809,27 @@ contains
    dev=sqrt(sum(abs(P)**2)/real(nh,DP))
    deallocate(P)
  end subroutine TDDFT_Chi_perG_inverse
+ !
+ ! BSEChiOut= "nqsa-res": reading (a) of the slides, the inverse element by element,
+ ! vp(t,G) = 1/v(G,t) (what the per-G inverse gives when the cross-k pairs vanish).
+ ! vratio = min |v| / max |v| over the transitions and G. ierr: 20 sizes, 24 a zero v(G,t)
+ !
+ recursive subroutine TDDFT_Chi_elementwise_inverse(v,vp,vratio,ierr)
+   complex(DP), intent(in)  :: v(:,:)
+   complex(DP), intent(out) :: vp(:,:)
+   real(DP),    intent(out) :: vratio
+   integer,     intent(out) :: ierr
+   real(DP) :: vmax
+   vp=zero; vratio=0._DP
+   ierr=20
+   if (size(v)<1.or.any(shape(vp)/=(/size(v,2),size(v,1)/))) return
+   ierr=24
+   vmax=maxval(abs(v))
+   if (.not.vmax>0._DP.or.any(abs(v)<=tiny(1._DP)*vmax)) return
+   vp=transpose(one/v)
+   vratio=minval(abs(v))/vmax
+   ierr=0
+ end subroutine TDDFT_Chi_elementwise_inverse
  !
  recursive subroutine TDDFT_Chi_kernel_from_response(chi0,chib,d,exch,fxc,P,rcond,ierr,exch_head,rcond_P)
    ! fxc = chi0^-1 - P^-1 with P^-1 = chib^-1 + vbar, vbar = diag(0, d_G^2) when the

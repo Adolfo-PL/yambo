@@ -32,6 +32,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  !   "nqsg-res": the same contraction with the inverse taken at each G of the square matrix of
  !           all (v k1, c k2) pairs (K_Chi_cross_pairs, TDDFT_Chi_perG_inverse): the UCF slides
  !           read literally; resonant only, q = 0, as many valence as conduction states
+ !   "nqsa-res": the same contraction with the inverse element by element, 1/v(G,t) (reading (a);
+ !           what the per-G inverse gives when the cross-k pairs vanish); resonant only, q = 0
  !
  ! makes the Casida response with the same reference energies and vbar equal to chib,
  ! and so reproduces this BSE, exciton included (tests/chi_dynamic). ndb.Chi stores
@@ -77,7 +79,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
 &                              TDDFT_Chi_full_dynamic_response,TDDFT_Chi_mdr_response,&
 &                              TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel,&
 &                              TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response,&
-&                              TDDFT_Chi_static_nq_kernel,TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse
+&                              TDDFT_Chi_static_nq_kernel,TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse,&
+&                              TDDFT_Chi_elementwise_inverse
  use timing_m,       ONLY:timing
  !
  implicit none
@@ -90,7 +93,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! Work Space
  !
  character(1)             :: sec
- logical                  :: l_exc,l_qp,l_full_L,l_mdr,l_nq,l_chi_ok,l_diago,l_nqs,l_nqs_res,l_nqsg
+ logical                  :: l_exc,l_qp,l_full_L,l_mdr,l_nq,l_chi_ok,l_diago,l_nqs,l_nqs_res,l_nqsg,l_nqsa
  character(3)             :: lab
  ! "nqs"/"nqs-res": the static kernel on S (fq), the matrix E + Kf of its response (Mq),
  ! rows used (nr: all, or the resonant ones), rank, singular values and residual of the SVD
@@ -104,6 +107,10 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  complex(DP), allocatable :: Xpair(:,:,:),vpg(:,:)
  integer                  :: na,na_c
  real(DP)                 :: nqsg_rc,nqsg_dev,nqsg_diag,nqsg_nrm
+ ! per-G diagnostics of "nqsg-res": rcond and max |vp v| of each G, the G sorted by rcond
+ real(DP),    allocatable :: rc_g(:),vp_g(:)
+ integer                  :: ng_bad(3),i_worst(5),iw5
+ complex(DP), allocatable :: Pd(:,:)
  logical, save            :: header_done=.FALSE.
  integer                  :: n,nh,ng,nw,iw,it,ig,jg,ik,ikv,ierr,n_bad,ID,io_err
  integer,     external    :: io_Chi
@@ -140,13 +147,15 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  l_mdr=trim(BS_K_Chi_out)=='mdr'
  l_nq =trim(BS_K_Chi_out)=='nq'
  l_nqsg=trim(BS_K_Chi_out)=='nqsg-res'
- l_nqs_res=trim(BS_K_Chi_out)=='nqs-res'.or.l_nqsg
+ l_nqsa=trim(BS_K_Chi_out)=='nqsa-res'
+ l_nqs_res=trim(BS_K_Chi_out)=='nqs-res'.or.l_nqsg.or.l_nqsa
  l_nqs=trim(BS_K_Chi_out)=='nqs'.or.l_nqs_res
  l_exc=trim(BS_K_Chi_out)=='exc'.or.l_mdr.or.l_nq.or.l_nqs
  lab='MDR'
  if (l_nq) lab='NQ'
  if (l_nqs) lab='NQS'
- if (l_nqsg.and.iq/=1) call error('[Chi/BSK] BSEChiOut= "nqsg-res": optical q (BSEQptR 1 | 1) only')
+ if ((l_nqsg.or.l_nqsa).and.iq/=1) call error('[Chi/BSK] BSEChiOut= "'//trim(BS_K_Chi_out)//&
+&  '": optical q (BSEQptR 1 | 1) only')
  !
  if (.not.l_BS_ares_from_res.and.iq==1) &
 &  call error('[Chi/BSK] BSEChiOut at the optical q: anti-resonant blocks from the resonant ones only (no ImposeAsym)')
@@ -286,8 +295,10 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  if (l_mdr.or.l_nq.or.l_nqs) then
    if (l_mdr) call msg('r','[Chi/BSK] MDR kernel: diagonal of W in the energies, off-diagonal W to first order')
    if (l_nq)  call msg('r','[Chi/BSK] NQ kernel: chi0^-1 T2 chi0^-1, all of W (diagonal included) to first order')
-   if (l_nqs.and..not.l_nqsg) call msg('r','[Chi/BSK] NQS kernel: static, c S v^H fxc v S = the W part of the BSE '//&
-&                     '(inverse in (transition, G), SVD)')
+   if (l_nqsa) call msg('r','[Chi/BSK] NQSA kernel: static, the W part of the TDA BSE with the inverse of the pair '//&
+&                       'functions element by element (1/v)')
+   if (l_nqs.and..not.l_nqsg.and..not.l_nqsa) call msg('r','[Chi/BSK] NQS kernel: static, c S v^H fxc v S = '//&
+&    'the W part of the BSE (inverse in (transition, G), SVD)')
    if (l_nqsg) call msg('r','[Chi/BSK] NQSG kernel: static, the W part of the TDA BSE with the inverse of the pair '//&
 &                       'functions per G (all (v k1, c k2) pairs)')
    allocate(Hw(nh,nh),Ed(nh),Wd(nh),Kd(nh),xg(ng))
@@ -313,7 +324,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! ("nqs-res", TDA). Exact (Kf = W part) when the pair functions on S have rank nr
  nr=nh
  if (l_nqs_res) nr=n
- if (l_nqs.and..not.l_nqsg) then
+ if (l_nqs.and..not.l_nqsg.and..not.l_nqsa) then
    allocate(fq(ns,ns),Mq(nr,nr),Tq(ns,nr))
    call TDDFT_Chi_static_nq_kernel(Hw(:nr,:nr),Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,nqs_tol,fq,nqs_rank,&
 &                                  nqs_sv,nqs_resid,ierr)
@@ -377,7 +388,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    do it=1,n
      Xpair(iv(it),ic(it),:)=Vf(S(:ns),it)
    enddo
-   call TDDFT_Chi_perG_inverse(Xpair,iv,ic,vpg,nqsg_rc,nqsg_dev,ierr)
+   allocate(rc_g(ns),vp_g(ns))
+   call TDDFT_Chi_perG_inverse(Xpair,iv,ic,vpg,nqsg_rc,nqsg_dev,ierr,rc_g,vp_g)
    if (ierr==23) call error('[Chi/BSK] NQSG: the pair matrix is singular at some G: no per-G inverse')
    if (ierr/=0) call error('[Chi/BSK] NQSG: per-G inverse failed with code '//trim(intc(ierr)))
    deallocate(Xpair)
@@ -388,9 +400,42 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
 &           (/real(nqsg_rc,SP),real(nqsg_dev,SP),real(nqs_resid,SP)/))
    if (nqsg_rc<Chi_rcond_floor) call warning('[Chi/BSK] NQSG: a per-G pair matrix has rcond '//&
 &    trim(real2ch(real(nqsg_rc,SP)))//' (below ChiRcondMin): its inverse amplifies round-off')
+   ! where the inverse blows up: how many G are ill-conditioned, and the five worst
+   ng_bad=(/count(rc_g<1.E-10_DP),count(rc_g<1.E-8_DP),count(rc_g<1.E-6_DP)/)
+   call msg('r','[Chi/BSK] NQSG: G with per-G rcond below 1e-10, 1e-8, 1e-6, and all G',(/ng_bad,ns/))
+   do iw5=1,min(5,ns)
+     i_worst(iw5)=minloc(rc_g,dim=1)
+     call msg('r','[Chi/BSK] NQSG: worst G '//trim(intc(iw5))//': index, G [iku], rcond, max |vp v|',&
+&             (/real(S(i_worst(iw5)),SP),g_vec(S(i_worst(iw5)),:),real(rc_g(i_worst(iw5)),SP),&
+&               real(vp_g(i_worst(iw5)),SP)/))
+     rc_g(i_worst(iw5))=huge(1._DP)
+   enddo
+   call msg('r','[Chi/BSK] NQSG: G = 0: rcond, max |vp v|; largest max |vp v| over G',&
+&           (/real(minval(rc_g(1:1)),SP),real(vp_g(1),SP),real(maxval(vp_g),SP)/))
+   deallocate(rc_g,vp_g)
    ! no response is inverted in the frequency loop
    nqs_sv=1._DP
    deallocate(map_v,map_c,kv,bv,kc,bc,iv,ic,vpg)
+ else if (l_nqsa) then
+   call msg('r','[Chi/BSK] NQSA: resonant rows only (TDA kernel); use it with BSEmod= "resonant"')
+   call msg('r','[Chi/BSK] NQSA: transitions (rows), G vectors',(/n,ns/))
+   allocate(vpg(n,ns),Pd(n,n))
+   call TDDFT_Chi_elementwise_inverse(Vf(S(:ns),:n),vpg,nqsg_rc,ierr)
+   if (ierr==24) call error('[Chi/BSK] NQSA: a pair function is zero at some G: no element-wise inverse')
+   if (ierr/=0) call error('[Chi/BSK] NQSA: element-wise inverse failed with code '//trim(intc(ierr)))
+   ! |vp v - 1|: how far 1/v is from an inverse over G (slide 1)
+   call zgemm('N','N',n,n,ns,(1._DP,0._DP),vpg,n,Vf(S(:ns),:n),ns,(0._DP,0._DP),Pd,n)
+   do it=1,n
+     Pd(it,it)=Pd(it,it)-(1._DP,0._DP)
+   enddo
+   nqsg_dev=sqrt(sum(abs(Pd)**2)/real(n,DP))
+   allocate(fq(ns,ns),Mq(nr,nr),Tq(ns,nr))
+   call TDDFT_Chi_static_nq_contract(Hw(:nr,:nr),Vf(S(:ns),:nr),vpg,sf(:nr),Chi_dyn_c,fq,nqs_resid,ierr)
+   if (ierr/=0) call error('[Chi/BSK] NQSA: kernel contraction failed with code '//trim(intc(ierr)))
+   call msg('r','[Chi/BSK] NQSA: min/max |v|, |Phi+ Phi - 1|/|1|, residual |Kf - W|/|W|',&
+&           (/real(nqsg_rc,SP),real(nqsg_dev,SP),real(nqs_resid,SP)/))
+   nqs_sv=1._DP
+   deallocate(vpg,Pd)
  endif
  if (l_nqs) then
    ! E + Kf, Kf = c S v^H fxc v S: the matrix whose response is the P of this kernel
@@ -414,6 +459,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  if (l_nq)  rc_lab='(reference bubble, reference bubble, P^-1)'
  if (l_nqs) rc_lab='(NQS: smallest kept singular value twice, 1: no inverse)'
  if (l_nqsg) rc_lab='(NQSG: 1, 1, 1: no inverse in the frequency loop)'
+ if (l_nqsa) rc_lab='(NQSA: 1, 1, 1: no inverse in the frequency loop)'
  !
  ! z=0 alone first: a failure or an rcond below the floor there skips the frequency loop
  do ipass=1,2
@@ -658,6 +704,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    Chi_G_mode='BSE-EXC'
    Chi_QP_action='NQS: static fxc, c S v^H fxc v S = BSE W part (SVD); P = response of E + that matrix'
    if (l_nqsg) Chi_QP_action='NQSG: static fxc, pair functions inverted per G (all k pairs); P = response of E + Kf'
+   if (l_nqsa) Chi_QP_action='NQSA: static fxc, pair functions inverted element by element (1/v); P = response of E + Kf'
  else if (l_nq) then
    Chi_G_mode='BSE-EXC'
    Chi_QP_action='NQ: fxc = chi0^-1 T2 chi0^-1, all of W to first order; chi0 = bubble of the (QP) BSE energies'
@@ -678,6 +725,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    Chi_convention='NQS (coupling): static fxc, c S v^H fxc v S = BSE W part [Ha]; w1 = 0'
    if (l_nqs_res) Chi_convention='NQS (resonant only): static fxc, c S v^H fxc v S = TDA BSE W part [Ha]; w1 = 0'
    if (l_nqsg) Chi_convention='NQS (resonant only) per-G inverse: static fxc from the TDA BSE W part [Ha]; w1 = 0'
+   if (l_nqsa) Chi_convention='NQS (resonant only) 1/v inverse: static fxc from the TDA BSE W part [Ha]; w1 = 0'
    if (l_full_L) Chi_convention=trim(Chi_convention)//' (Lkind full)'
  endif
  call X_reset(X_io)

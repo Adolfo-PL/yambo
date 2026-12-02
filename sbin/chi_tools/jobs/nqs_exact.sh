@@ -36,12 +36,15 @@
 #   nq<m><x><NG><s>_kx  : the export of kx_bse.in at q1 with the NQS mode, BSENGexx = BSENGfxc =
 #                   NG RL, no BSEGinplane, BEnSteps= NSTEP (the static Casida uses w = 0 only)
 #   nq<m><x><NG><s>_cas : the static Casida of cas0.in in the same basis, reading the export
-# <m> is r or c; <x> is empty for METHOD=c and g for METHOD=b; <s> names the options that change
+# <m> is r or c; <x> is empty for METHOD=c, g for METHOD=b and a for METHOD=a; <s> names the options that change
 # the inputs: _b13_14 for BANDS=13-14 (BSEBands of all three inputs), _ks for QP=0 (no KfnQPdb or
 # KfnQP_E: DFT energies). METHOD: c, BSEChiOut= "nqs-res"/"nqs", the inverse of the pair functions
 # in (transition, G) (SVD); b, BSEChiOut= "nqsg-res", the inverse per G of the square matrix of all
 # (v k1, c k2) pairs (the UCF slides read literally): resonant only, needs as many valence as
-# conduction bands, never exact, so its Casida always runs (as FORCE=1).
+# conduction bands, never exact, so its Casida always runs (as FORCE=1); a, BSEChiOut= "nqsa-res",
+# the inverse element by element (1/Phi; what b gives when the cross-k pairs vanish), resonant
+# only, Casida always run. The BSE reference is shared by the three methods: a lock (flock on
+# prod/<ref>.lock) lets one job build it while another job waits for it.
 # The Casida run starts only if the export reports rank = transitions and residual <= 1e-6, or
 # with FORCE=1 also for a projected (not exact) kernel, then labelled so: its spectrum is not
 # expected to match. The two spectra are compared (max relative difference of Re and Im,
@@ -62,7 +65,7 @@ TOL=${TOL:-1e-4}                     # max relative difference of the Casida and
 YSRC=${YSRC:-$HOME/yambo-cpu}        # the fork's source
 BANDS=${BANDS:-}                     # e.g. 13-14: BSEBands of the three runs (empty: as in the inputs)
 QP=${QP:-1}                          # 0: DFT energies (drop KfnQPdb/KfnQP_E from the inputs)
-METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse (resonant only)
+METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse; a: 1/Phi (b, a: resonant)
 
 if type module >/dev/null 2>&1 && [ -n "$SLURM_JOB_ID" ]; then
   module purge
@@ -77,11 +80,11 @@ NOMPI=""; yambo -h 2>&1 | grep -q nompi && NOMPI=-nompi
 
 case $STAGE in res|cpl|all|scan) ;; *) echo "!!! STAGE=$STAGE: use res, cpl, all or scan"; exit 1;; esac
 case $SCAN_MODE in res|cpl) ;; *) echo "!!! SCAN_MODE=$SCAN_MODE: use res or cpl"; exit 1;; esac
-case $METHOD in c|b) ;; *) echo "!!! METHOD=$METHOD: use c or b"; exit 1;; esac
+case $METHOD in c|b|a) ;; *) echo "!!! METHOD=$METHOD: use c, b or a"; exit 1;; esac
 case $QP in 0|1) ;; *) echo "!!! QP=$QP: use 1 (as the inputs) or 0 (DFT energies)"; exit 1;; esac
-if [ $METHOD = b ]; then   # the per-G inverse is a resonant-only (TDA) kernel
+if [ $METHOD != c ]; then   # the per-G and element-wise inverses are resonant-only (TDA) kernels
   { [ $STAGE = cpl ] || [ $STAGE = all ] || { [ $STAGE = scan ] && [ $SCAN_MODE = cpl ]; }; } &&
-    { echo "!!! METHOD=b is resonant only (BSEChiOut= \"nqsg-res\"): STAGE=res or scan with SCAN_MODE=res"; exit 1; }
+    { echo "!!! METHOD=$METHOD is resonant only: STAGE=res or scan with SCAN_MODE=res"; exit 1; }
   FORCE=1
 fi
 if [ -n "$BANDS" ]; then
@@ -98,6 +101,9 @@ grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/
   echo "!!! $YSRC lacks BSEChiOut= \"nqs\": git pull there (branch claude/nbd-file-generation-path-yidcr2)"; exit 1; }
 [ $METHOD = b ] && { grep -q "TDDFT_Chi_perG_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null &&
   [ -f $YSRC/src/bse/K_Chi_cross_pairs.F ] || { echo "!!! $YSRC lacks BSEChiOut= \"nqsg-res\" (METHOD=b): git pull there"; exit 1; }; }
+[ $METHOD = a ] && { grep -q "TDDFT_Chi_elementwise_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null ||
+  { echo "!!! $YSRC lacks BSEChiOut= \"nqsa-res\" (METHOD=a): git pull there"; exit 1; }; }
+command -v flock >/dev/null || { echo "!!! flock not found (the lock of the shared BSE reference)"; exit 1; }
 for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F); do
   [ "$(which yambo)" -nt $YSRC/$f ] || { echo "!!! $(which yambo) is older than $YSRC/$f: make yambo"; exit 1; }
 done
@@ -204,12 +210,14 @@ mvars () {  # res | cpl : TAG (BSE runs), XT (export and Casida), OUT (BSEChiOut
   else TAG=c; OUT='"nqs"'; BSEMOD='"coupling"'; fi
   XT=$TAG
   [ $METHOD = b ] && { XT=${TAG}g; OUT='"nqsg-res"'; }
+  [ $METHOD = a ] && { XT=${TAG}a; OUT='"nqsa-res"'; }
 }
 export_run () {   # m NG : the export (kept if done); sets KX ROWS NGK RANK SV RES RESP REDO KMIN (b: RCG DEV DIAG)
   local t0=$SECONDS done_l
   mvars $1; KX=nq$XT$2${SUF}_kx; REDO=0; KMIN=kept
   done_l='NQS: transitions (rows), G vectors, rank'
   [ $METHOD = b ] && done_l='NQSG: transitions (rows), G vectors'
+  [ $METHOD = a ] && done_l='NQSA: transitions (rows), G vectors'
   if [ -s $P/$KX/ndb.Chi ] && [ -n "$(nqs_line $KX "$done_l")" ]; then
     echo "  $KX exists: kept"
   else
@@ -224,10 +232,19 @@ export_run () {   # m NG : the export (kept if done); sets KX ROWS NGK RANK SV R
     read ROWS NGK NPAIR <<< "$(nqs_line $KX 'NQSG: transitions (rows), G vectors')"
     read RCG DEV RES <<< "$(nqs_line $KX 'NQSG: smallest rcond of the per-G pair matrices')"
     DIAG=$(nqs_line $KX 'NQSG: diagonal of the pair matrices vs the Chi vertices')
+    NBAD=$(nqs_line $KX 'NQSG: G with per-G rcond below')
     RANK=-; SV=-
     [ -n "$RES" ] && [ -n "$DIAG" ] || { echo "!!! $KX: no NQSG lines in prod/r-${KX}_*"; return 1; }
     echo "  $KX: transitions $ROWS, G $NGK, (v k1, c k2) pairs $NPAIR, smallest rcond over G $RCG,"\
-         "|Phi+ Phi - 1| $DEV, residual $RES, diagonal vs Chi vertices $DIAG, response check $RESP"
+         "|Phi+ Phi - 1| $DEV, residual $RES, diagonal vs Chi vertices $DIAG, response check $RESP;"\
+         "G with rcond below 1e-10, 1e-8, 1e-6 (of all G): $NBAD"
+  elif [ $METHOD = a ]; then
+    read ROWS NGK <<< "$(nqs_line $KX 'NQSA: transitions (rows), G vectors')"
+    read RCG DEV RES <<< "$(nqs_line $KX 'NQSA: min/max |v|')"
+    RANK=-; SV=-; NPAIR=-; DIAG=-
+    [ -n "$RES" ] || { echo "!!! $KX: no NQSA lines in prod/r-${KX}_*"; return 1; }
+    echo "  $KX: transitions $ROWS, G $NGK, min/max |Phi| $RCG, |Phi+ Phi - 1| $DEV, residual $RES,"\
+         "response check $RESP"
   else
     read ROWS NGK RANK <<< "$(nqs_line $KX 'NQS: transitions (rows), G vectors, rank')"
     read SV RES <<< "$(nqs_line $KX 'NQS: smallest kept/largest singular value, residual')"
@@ -247,15 +264,19 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
   { echo "=== $m ($(date)): BSEChiOut= $OUT, $ng RL, $DESC"
     if [ $METHOD = b ]; then
       echo "  export: transitions $ROWS, G $NGK, pairs $NPAIR, smallest rcond over G $RCG, |Phi+ Phi - 1| $DEV,"\
-           "residual $RES, diagonal vs Chi vertices $DIAG, response check $RESP"
+           "residual $RES, diagonal vs Chi vertices $DIAG, response check $RESP; G with rcond < 1e-10, 1e-8, 1e-6"\
+           "(of all): $NBAD"
+    elif [ $METHOD = a ]; then
+      echo "  export: transitions $ROWS, G $NGK, min/max |Phi| $RCG, |Phi+ Phi - 1| $DEV, residual $RES,"\
+           "response check $RESP"
     else
       echo "  export: transitions $ROWS, G $NGK, rank $RANK, singular value ratio $SV, residual $RES, response check $RESP"
     fi
   } >> $SUM
   lab='PROJECTED kernel (FORCE=1)'
-  if [ $METHOD = b ]; then
-    exact=0; lab='PER-G inverse kernel (METHOD=b)'
-    echo "  METHOD=b: the Casida with the per-G inverse kernel (residual $RES); no pass/fail" | tee -a $SUM
+  if [ $METHOD != c ]; then
+    exact=0; lab="$([ $METHOD = b ] && echo PER-G || echo ELEMENT-WISE) inverse kernel (METHOD=$METHOD)"
+    echo "  METHOD=$METHOD: the Casida with the $lab (residual $RES); no pass/fail" | tee -a $SUM
   elif [ "$RANK" != "$ROWS" ] || ! awk -v r="$RES" 'BEGIN{exit !(r <= 1e-6)}'; then
     exact=0
     if [ "$FORCE" != 1 ]; then
@@ -266,13 +287,16 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
     echo "  FORCE=1: the Casida with the projected kernel (rank $RANK of $ROWS, residual $RES); its spectrum is"\
          "not expected to match the BSE" | tee -a $SUM
   fi
-  # 2. the BSE in the 3D basis
-  if ls $P/o-$ref.*_q1_* >/dev/null 2>&1; then echo "  $ref exists: kept"
-  else
-    fresh $ref
-    mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" "${COMMON[@]}" || return 1
-    run $ref "$ref,w" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
-  fi
+  # 2. the BSE in the 3D basis, shared by the methods: one job builds it, another waits (lock)
+  {
+    flock 9
+    if ls $P/o-$ref.*_q1_* >/dev/null 2>&1 && [ -n "$(low $ref)" ]; then echo "  $ref exists: kept"
+    else
+      fresh $ref
+      mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" "${COMMON[@]}" || return 1
+      run $ref "$ref,w" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
+    fi
+  } 9>$P/$ref.lock || return 1
   # 3. the static Casida with it
   [ $REDO = 1 ] && fresh $cas
   if ls $P/o-$cas.*_q1_* >/dev/null 2>&1; then echo "  $cas exists: kept"
@@ -306,7 +330,9 @@ sys.exit(0 if dev <= tol else 1)
 PY
   local ok=${PIPESTATUS[0]}
   echo "  lowest excitations [eV]: BSE $(low $ref) | Casida $(low $cas)" | tee -a $SUM
-  echo "  binding [eV] (lowest transition of the window - lowest excitation): BSE $(bind $ref) | Casida $(bind $cas)" |
+  local gap=$(awk '/lowest transition energy of the window/{v=$NF} END{print v}' $P/r-${cas}_* 2>/dev/null)
+  local bb=$(bind $ref); [ -z "$bb" ] && [ -n "$gap" ] && bb=$(awk -v g=$gap -v e="$(low $ref)" 'BEGIN{split(e,x," "); printf "%.6f", g-x[1]}')
+  echo "  binding [eV] (lowest transition of the window - lowest excitation): BSE $bb | Casida $(bind $cas)" |
     tee -a $SUM
   return $ok
 }
@@ -315,8 +341,8 @@ scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs
   local ng out=$P/nqs_scan.txt
   mvars $SCAN_MODE
   { echo "# nqs scan ($(date)): BSEChiOut= $OUT, $NT resonant transitions ($DESC, $NKBZ k)"
-    if [ $METHOD = b ]; then
-      echo "# per-G inverse: rcond = smallest over G of the pair matrices; dev = |Phi+ Phi - 1|/|1|"
+    if [ $METHOD != c ]; then
+      echo "# method $METHOD: rcond = smallest over G of the pair matrices (b) or min/max |Phi| (a); dev = |Phi+ Phi - 1|/|1|"
       printf '# %7s %7s %7s %12s %12s %12s %12s %6s\n' NG_RL G rows rcond dev residual response min
     else
       echo "# exact needs rank = rows and residual <= 1e-6; sv = smallest kept/largest singular value (cut 1e-6)"
@@ -326,7 +352,7 @@ scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs
   for ng in $SCAN; do
     echo "=== scan: $ng RL ($(date +%H:%M)) ==="
     export_run $SCAN_MODE $ng || { echo "!!! $ng RL failed: next basis" | tee -a $out; continue; }
-    if [ $METHOD = b ]; then
+    if [ $METHOD != c ]; then
       printf '  %7s %7s %7s %12s %12s %12s %12s %6s\n' $ng $NGK $ROWS $RCG $DEV $RES "${RESP:--}" $KMIN | tee -a $out
     else
       printf '  %7s %7s %7s %7s %12s %12s %12s %6s\n' $ng $NGK $ROWS $RANK $SV $RES "${RESP:--}" $KMIN | tee -a $out

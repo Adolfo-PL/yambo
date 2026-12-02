@@ -1205,9 +1205,26 @@ pseudopotentials, one MPI task. Memory: the pairs on the kernel G set, 16 N_t^2 
 [Chi/BSK] NQS: response of E + Kf vs the exchange-free BSE response (max relative difference)
 ```
 
+First run (WS2 24x24, bands 13-14, DFT energies, TDA, 1200 RL): the k1 = k2 pairs equal the Chi
+vertices (0.000000); the pairs took 40 s. The smallest per-G rcond is 5e-12, ||vp v - 1|| = 3e7,
+the residual 2e16 and the static fxc head -9e15 Ha: some per-G pair matrices are nearly singular
+(at fixed G the pair functions are smooth in k1 and k2), and their inverses, unlike the SVD of
+"nqs-res", amplify the near-null directions. The Casida spectrum keeps 0.01% of the BSE weight
+and its lowest excitations are at 0.04-0.37 eV: no physical kernel. Same setup: BSE binding
+0.524 eV, "nqs-res" 0.477 eV (rank 167 of 576, residual 0.73). The export now also prints, per G,
+how many G have rcond below 1e-10, 1e-8, 1e-6, the five worst G (index, G, rcond, max |vp v|)
+and G = 0.
+
+`BSEChiOut= "nqsa-res"`: reading (a), vp(t, G) = 1/v(G, t) (`TDDFT_Chi_elementwise_inverse`), what
+the per-G inverse gives when the cross-k pairs vanish (the Fourier component of
+psi_{v k1} psi*_{c k2} at a reciprocal vector G is zero for k1 /= k2). Same contraction; it reports
+min/max |v|, ||vp v - 1|| and the residual (`[Chi/BSK] NQSA: ...`); stops on a zero v(G, t).
+Resonant only, q = 0. `nqs_exact.sh METHOD=a`, jobs `nqra<NG><s>_*`.
+
 `nqs_exact.sh METHOD=b` runs it (with `BANDS` of one valence and one conduction band): export
 `nqrg<NG><s>_kx`, the same BSE reference as METHOD=c, and the Casida, which always runs (the
-kernel is never exact) and is compared without pass/fail. Tests: `tests/chi_dynamic`,
+kernel is never exact) and is compared without pass/fail. The BSE reference is shared by the methods; a lock
+(`flock` on `prod/<ref>.lock`) lets one job build it while the others wait. Tests: `tests/chi_dynamic`,
 `nqsg_checks`. Not run on a material yet.
 
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more

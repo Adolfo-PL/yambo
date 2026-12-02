@@ -18,7 +18,7 @@ program test_chi_dynamic
 &   TDDFT_Chi_full_response,TDDFT_Chi_full_bubble,TDDFT_Chi_full_dynamic_response,&
 &   TDDFT_Chi_mdr_response,TDDFT_Chi_kernel_mdr,TDDFT_Chi_exchange_free_split,TDDFT_Chi_first_order_kernel,&
 &   TDDFT_Chi_spectral_setup,TDDFT_Chi_spectral_response,TDDFT_Chi_static_nq_kernel,&
-&   TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse
+&   TDDFT_Chi_static_nq_contract,TDDFT_Chi_perG_inverse,TDDFT_Chi_elementwise_inverse
   implicit none
   integer, parameter :: m=3,ng=2*m+1,nt=5
   complex(DP), parameter :: ci=(0._DP,1._DP),zero=(0._DP,0._DP)
@@ -1073,7 +1073,7 @@ contains
     complex(DP) :: X(na,na,ngx),Y(na,na),vp(na,ngx),vref(na,ngx),v(ngx,na),P(na,na),Kw(na,na)
     complex(DP) :: H(na,na),Kf(na,na),Kref(na,na),fx(ngx,ngx),f2(ngx,ngx),st(na)
     complex(DP) :: X2(nab,nab,ngx),vp2(nh2,ngx),vr2(nh2,ngx)
-    real(DP) :: rcmin,dev,dref,resid,rd,sv(2),c_fac
+    real(DP) :: rcmin,dev,dref,resid,rd,sv(2),c_fac,rc_g(ngx),vp_g(ngx)
     integer :: iv(na),ic(na),iv2(nh2),ic2(nh2),t,ig,i,j,k,a,b,info,rank
     c_fac=0.37_DP
     do t=1,na
@@ -1130,6 +1130,38 @@ contains
     rd=maxval(abs(vp-vref))/maxval(abs(vref))
     call check('NQSG: diagonal X(:,:,G) (no cross-k pairs): vp = 1/v element by element',info,&
 &              cmplx(1._DP+rd,0._DP,kind=DP),(1._DP,0._DP))
+    ! reading (a) directly ("nqsa-res"), the per-G diagnostics of a diagonal X (rcond = min/max
+    ! |diagonal| in the 1-norm, |vp v| = 1)
+    do ig=1,ngx
+      v(ig,:)=[(X(t,t,ig),t=1,na)]
+    enddo
+    call TDDFT_Chi_elementwise_inverse(v,vr2(:na,:),dref,info)
+    rd=maxval(abs(vr2(:na,:)-vp))/maxval(abs(vp))
+    call check('NQSA: element-wise inverse = per-G inverse of a diagonal X',info,cmplx(1._DP+rd,0._DP,kind=DP),&
+&              (1._DP,0._DP))
+    call check('NQSA: min/max |v|',info,cmplx(dref,0._DP,kind=DP),&
+&              cmplx(minval(abs(v))/maxval(abs(v)),0._DP,kind=DP))
+    call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info,rc_g,vp_g)
+    rd=0._DP
+    do ig=1,ngx
+      rd=max(rd,abs(rc_g(ig)-minval(abs(v(ig,:)))/maxval(abs(v(ig,:)))),abs(vp_g(ig)-1._DP))
+    enddo
+    call check('NQSG: per-G rcond and max |vp v| of a diagonal X',info,cmplx(1._DP+rd,0._DP,kind=DP),&
+&              (1._DP,0._DP))
+    if (abs(rcmin-minval(rc_g))>0._DP) then
+      print *,'FAIL: NQSG rcmin is not the minimum of the per-G rcond',rcmin,minval(rc_g)
+      failures=failures+1
+    else
+      print *,'PASS: NQSG rcmin = minimum of the per-G rcond'
+    endif
+    v(2,3)=zero
+    call TDDFT_Chi_elementwise_inverse(v,vr2(:na,:),dref,info)
+    if (info/=24) then
+      print *,'FAIL: NQSA zero vertex not reported, ierr=',info
+      failures=failures+1
+    else
+      print *,'PASS: NQSA zero vertex reported'
+    endif
     ! 3. states i = (k, band): valence (k,1..nb) and conduction (k,1..nb); t = (k, v, c)
     do ig=1,ngx
       call random_matrix(X2(:,:,ig))
