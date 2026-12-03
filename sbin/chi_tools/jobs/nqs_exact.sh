@@ -45,6 +45,11 @@
 # the inverse element by element (1/Phi; what b gives when the cross-k pairs vanish), resonant
 # only, Casida always run. The BSE reference is shared by the three methods: a lock (flock on
 # prod/<ref>.lock) lets one job build it while another job waits for it.
+# CUT (Coulomb truncation): 1, as the inputs (slab cutoff, RIM, RIM-W); norimw, the slab cutoff and
+# RIM of the bare Coulomb but no RIM-W (W at q -> 0 as Yambo's default); 0, no truncation and no
+# RIM at all: the screening is recomputed without them in prod/w_nc (from prod/w.in, once, under a
+# lock) and the three runs read it. Job names get _nrw or _nc. Without truncation the layer
+# interacts with its images: the results depend on the vacuum of the cell.
 # The Casida run starts only if the export reports rank = transitions and residual <= 1e-6, or
 # with FORCE=1 also for a projected (not exact) kernel, then labelled so: its spectrum is not
 # expected to match. The two spectra are compared (max relative difference of Re and Im,
@@ -66,6 +71,7 @@ YSRC=${YSRC:-$HOME/yambo-cpu}        # the fork's source
 BANDS=${BANDS:-}                     # e.g. 13-14: BSEBands of the three runs (empty: as in the inputs)
 QP=${QP:-1}                          # 0: DFT energies (drop KfnQPdb/KfnQP_E from the inputs)
 METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse; a: 1/Phi (b, a: resonant)
+CUT=${CUT:-1}                        # 1: as the inputs; norimw: no RIM-W; 0: no truncation, no RIM (new screening)
 
 if type module >/dev/null 2>&1 && [ -n "$SLURM_JOB_ID" ]; then
   module purge
@@ -82,6 +88,7 @@ case $STAGE in res|cpl|all|scan) ;; *) echo "!!! STAGE=$STAGE: use res, cpl, all
 case $SCAN_MODE in res|cpl) ;; *) echo "!!! SCAN_MODE=$SCAN_MODE: use res or cpl"; exit 1;; esac
 case $METHOD in c|b|a) ;; *) echo "!!! METHOD=$METHOD: use c, b or a"; exit 1;; esac
 case $QP in 0|1) ;; *) echo "!!! QP=$QP: use 1 (as the inputs) or 0 (DFT energies)"; exit 1;; esac
+case $CUT in 1|0|norimw) ;; *) echo "!!! CUT=$CUT: use 1, norimw or 0"; exit 1;; esac
 if [ $METHOD != c ]; then   # the per-G and element-wise inverses are resonant-only (TDA) kernels
   { [ $STAGE = cpl ] || [ $STAGE = all ] || { [ $STAGE = scan ] && [ $SCAN_MODE = cpl ]; }; } &&
     { echo "!!! METHOD=$METHOD is resonant only: STAGE=res or scan with SCAN_MODE=res"; exit 1; }
@@ -93,6 +100,9 @@ fi
 SUF=""
 [ -n "$BANDS" ] && SUF="${SUF}_b${BANDS/-/_}"
 [ $QP = 0 ] && SUF="${SUF}_ks"
+[ $CUT = norimw ] && SUF="${SUF}_nrw"
+[ $CUT = 0 ] && SUF="${SUF}_nc"
+WJ=w; [ $CUT = 0 ] && WJ=w_nc        # the screening the runs read
 TOP=$PWD; P=$TOP/prod
 SUM=$P/nqs_exact_summary.txt
 
@@ -114,6 +124,8 @@ for f in kx_bse.in bcp.in cas0.in; do
   [ -f $P/$f ] || { echo "!!! prod/$f not found: run exact_kernel.sh STAGE=export and STAGE=static0 here first"; exit 1; }
 done
 ls $P/w/ndb.em1s >/dev/null 2>&1 || { echo "!!! prod/w/ndb.em1s not found: the screening of this folder"; exit 1; }
+[ $CUT = 0 ] && ! ls $P/w_nc/ndb.em1s >/dev/null 2>&1 && [ ! -f $P/w.in ] && {
+  echo "!!! CUT=0 needs prod/w.in (the screening input of exact_kernel.sh STAGE=w) to build prod/w_nc"; exit 1; }
 [ -f $TOP/r_setup ] || { echo "!!! r_setup not found in $TOP"; exit 1; }
 NKBZ=$(awk -F: '/BZ +K-points/ && !/IBZ/{print $2+0; exit}' $TOP/r_setup)
 VB=$(awk -F: '/Filled Bands/{print $2+0; exit}' $TOP/r_setup)
@@ -147,7 +159,7 @@ for ng in $NGS; do msg="$msg$(m=$(memchk $ng); [ -n "$m" ] && echo "\n$m")"; don
 [ -z "$msg" ] || { echo -e "${msg#\\n}"; exit 1; }
 
 # --- an input from an exact_kernel.sh one; every edited line must occur exactly once (DROP: at most) ---
-mkin () {   # src dst edits... : "SET key value", "DEL key", "DROP key", "ROW block row", "Q1"
+mkin () {   # src dst edits... : "SET key value", "DEL key", "DROP key", "DROPF flag", "ROW block row", "Q1"
   python3 - "$@" <<'PY'
 import re, sys
 src, dst, edits = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -171,6 +183,13 @@ while i < len(edits):
         hit = [j for j, l in enumerate(lines) if re.match(rf'^\s*{re.escape(k)}\s*=', l)]
         if len(hit) > 1:
             sys.exit(f'!!! {src}: {len(hit)} lines set {k}')
+        for j in hit:
+            del lines[j]
+    elif e == 'DROPF':  # a flag line (runlevel), removed if present
+        k = edits[i + 1]; i += 2
+        hit = [j for j, l in enumerate(lines) if re.match(rf'^\s*{re.escape(k)}\s*(#.*)?$', l)]
+        if len(hit) > 1:
+            sys.exit(f'!!! {src}: {len(hit)} lines {k}')
         for j in hit:
             del lines[j]
     elif e == 'ROW':    # the row of a % block, e.g. ROW BSEBands " 13 | 14 |"
@@ -203,7 +222,31 @@ bind () { awk '/binding energy, gap - lowest excitation/{v=$NF} END{print v}' $P
 COMMON=()
 [ -n "$BANDS" ] && COMMON+=(ROW BSEBands " $BLO | $BHI |")
 [ $QP = 0 ] && COMMON+=(DROP KfnQPdb DROP KfnQP_E)
-DESC="method $METHOD, bands $BLO-$BHI, $([ $QP = 0 ] && echo 'DFT energies' || echo 'energies as in the inputs')"
+[ $CUT != 1 ] && COMMON+=(DROPF rim_w DROP RandGvecW)
+[ $CUT = 0 ] && COMMON+=(DROPF rim_cut DROP CUTGeo DROP RandQpts DROP RandGvec)
+DESC="method $METHOD, bands $BLO-$BHI, $([ $QP = 0 ] && echo 'DFT energies' || echo 'energies as in the inputs'),"\
+" Coulomb: $(case $CUT in 1) echo 'as the inputs';; norimw) echo 'cutoff, no RIM-W';; 0) echo 'no cutoff, no RIM';; esac)"
+# no cutoff or RIM line may survive in a generated input (CUT=0; CUT=norimw: no RIM-W line)
+cutchk () {   # input
+  local bad=""
+  [ $CUT = 0 ] && bad=$(grep -nE '^ *(rim_cut|rim_w|CUTGeo|RandQpts|RandGvec|RandGvecW)\b' $1)
+  [ $CUT = norimw ] && bad=$(grep -nE '^ *(rim_w|RandGvecW)\b' $1)
+  [ -z "$bad" ] || { echo "!!! $1 still has: $bad"; return 1; }
+}
+# CUT=0: the screening without truncation or RIM, once, shared under a lock
+wscreen () {
+  [ $CUT = 0 ] || return 0
+  {
+    flock 8
+    if ls $P/w_nc/ndb.em1s >/dev/null 2>&1; then echo "  w_nc exists: kept"
+    else
+      fresh w_nc
+      mkin $P/w.in $P/w_nc.in DROPF rim_cut DROP CUTGeo DROP RandQpts DROP RandGvec || return 1
+      cutchk $P/w_nc.in || return 1
+      run w_nc w_nc "ls w_nc/ndb.em1s >/dev/null 2>&1" || return 1
+    fi
+  } 8>$P/w_nc.lock || return 1
+}
 
 mvars () {  # res | cpl : TAG (BSE runs), XT (export and Casida), OUT (BSEChiOut), BSEMOD
   if [ $1 = res ]; then TAG=r; OUT='"nqs-res"'; BSEMOD='"resonant"'
@@ -224,7 +267,9 @@ export_run () {   # m NG : the export (kept if done); sets KX ROWS NGK RANK SV R
     fresh $KX; REDO=1
     mkin $P/kx_bse.in $P/$KX.in SET BSEChiOut "$OUT" Q1 DEL BSEGinplane SET BSENGexx "$2 RL" \
          SET BSENGfxc "$2 RL" SET BEnSteps "$NSTEP" "${COMMON[@]}" || return 1
-    run $KX "$KX,w" "ls $KX/ndb.Chi >/dev/null 2>&1" || return 1
+    cutchk $P/$KX.in || return 1
+    wscreen || return 1
+    run $KX "$KX,$WJ" "ls $KX/ndb.Chi >/dev/null 2>&1" || return 1
     KMIN=$(( (SECONDS - t0) / 60 ))
   fi
   RESP=$(nqs_line $KX 'NQS: response of E + Kf vs')
@@ -294,7 +339,9 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
     else
       fresh $ref
       mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" "${COMMON[@]}" || return 1
-      run $ref "$ref,w" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
+      cutchk $P/$ref.in || return 1
+      wscreen || return 1
+      run $ref "$ref,$WJ" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
     fi
   } 9>$P/$ref.lock || return 1
   # 3. the static Casida with it
@@ -304,7 +351,8 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
     fresh $cas
     mkin $P/cas0.in $P/$cas.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" \
          SET BSENGfxc "$ng RL" "${COMMON[@]}" || return 1
-    run $cas "$cas,$KX,w" "ls o-$cas.*_q1_* >/dev/null 2>&1" || return 1
+    cutchk $P/$cas.in || return 1
+    run $cas "$cas,$KX,$WJ" "ls o-$cas.*_q1_* >/dev/null 2>&1" || return 1
   fi
   # 4. the spectra
   python3 - $P $ref $cas $TOL $exact "$lab" <<'PY' | tee -a $SUM

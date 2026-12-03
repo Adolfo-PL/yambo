@@ -1224,7 +1224,12 @@ Resonant only, q = 0. `nqs_exact.sh METHOD=a`, jobs `nqra<NG><s>_*`.
 `nqs_exact.sh METHOD=b` runs it (with `BANDS` of one valence and one conduction band): export
 `nqrg<NG><s>_kx`, the same BSE reference as METHOD=c, and the Casida, which always runs (the
 kernel is never exact) and is compared without pass/fail. The BSE reference is shared by the methods; a lock
-(`flock` on `prod/<ref>.lock`) lets one job build it while the others wait. Tests: `tests/chi_dynamic`,
+(`flock` on `prod/<ref>.lock`) lets one job build it while the others wait. `CUT=0` runs all of it without Coulomb
+truncation or RIM (Volodymyr's setup): the screening is recomputed once in `prod/w_nc` from
+`prod/w.in` without `rim_cut`, `CUTGeo`, `RandQpts`, `RandGvec` (under its own lock) and the runs
+read it; `CUT=norimw` keeps the slab cutoff and drops RIM-W only. Job names get `_nc`/`_nrw`; the
+script stops if a cutoff or RIM line survives in a generated input. Without truncation the layer
+interacts with its periodic images, so the results depend on the vacuum of the cell (20 A here). Tests: `tests/chi_dynamic`,
 `nqsg_checks`. Not run on a material yet.
 
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more
