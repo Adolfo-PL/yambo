@@ -94,6 +94,11 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  !
  character(1)             :: sec
  logical                  :: l_exc,l_qp,l_full_L,l_mdr,l_nq,l_chi_ok,l_diago,l_nqs,l_nqs_res,l_nqsg,l_nqsa
+ ! static kernels: exported from a resonant (TDA) BSE (l_tda), at z = 0 only, checked at one probe
+ ! frequency zc(1) (the other modes: at nine frequencies of the BSE grid)
+ logical                  :: l_tda
+ integer                  :: nchk
+ complex(DP)              :: zc(9),hc(9)
  character(3)             :: lab
  ! "nqs"/"nqs-res": the static kernel on S (fq), the matrix E + Kf of its response (Mq),
  ! rows used (nr: all, or the resonant ones), rank, singular values and residual of the SVD
@@ -161,13 +166,17 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  if (.not.l_BS_ares_from_res.and.iq==1) &
 &  call error('[Chi/BSK] BSEChiOut at the optical q: anti-resonant blocks from the resonant ones only (no ImposeAsym)')
  if (ncpu/=1) call error('[Chi/BSK] BSEChiOut is serial (MPI); use OpenMP threads')
- if (.not.BS_K_coupling) call error('[Chi/BSK] BSEChiOut needs BSEmod= "coupling"')
+ ! the static TDA kernels need only the resonant W block: a resonant BSE run is enough
+ l_tda=.not.BS_K_coupling
+ if (l_tda.and..not.l_nqs_res) call error('[Chi/BSK] BSEChiOut needs BSEmod= "coupling"')
+ if (l_tda) call msg('r','[Chi/BSK] TDA export: kernel from the resonant BSE (no de-excitation rows)')
  if (BS_res_ares_n_mat/=1) call error('[Chi/BSK] BSEChiOut: one BSE matrix only (found '//&
 &  trim(intc(BS_res_ares_n_mat))//'. With BSEmod= "coupling" it is 1: an object file older than the modules '//&
 &  'reads another variable; rebuild after make clean what=dep and make clean)')
  if (trim(global_gauge)/='length') call error('[Chi/BSK] BSEChiOut: length gauge only')
  if (.not.allocated(Chi_dyn_V)) call error('[Chi/BSK] BSEChiOut: no Chi vertices (the kernel must be built in this run)')
- if (.not.all(Chi_dyn_filled)) call error('[Chi/BSK] BSEChiOut: some transitions have no Chi vertex')
+ if (.not.all(Chi_dyn_filled(:,1)).or.(.not.l_tda.and..not.all(Chi_dyn_filled))) &
+&  call error('[Chi/BSK] BSEChiOut: some transitions have no Chi vertex')
  !
  call K_components_folded_in_serial_arrays(iq)
  if (allocated(BSS_eh_W).or.allocated(BSS_eh_Z)) &
@@ -177,7 +186,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  n =BS_K_dim(1)
  nh=BS_H_dim
  ng=BS_n_g_fxc
- if (size(BS_mat,1)/=nh.or.nh/=2*n.or.size(Chi_dyn_V,1)/=ng) call error('[Chi/BSK] BSEChiOut: inconsistent dimensions')
+ if (size(BS_mat,1)/=nh.or.size(Chi_dyn_V,1)/=ng.or.(nh/=2*n.and..not.(l_tda.and.nh==n))) &
+&  call error('[Chi/BSK] BSEChiOut: inconsistent dimensions')
  !
  ! Reference transition energies of the bubble the kernel is measured from
  !
@@ -185,7 +195,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! rows, as in K_kernel), oscillator and reference energy
  allocate(E_ref(nh),d(ng),Vf(ng,nh),sf(nh),df(nh))
  Vf(:,:n)=Chi_dyn_V(:,:,1)
- Vf(:,n+1:)=Chi_dyn_V(:,:,2)
+ if (nh==2*n) Vf(:,n+1:)=Chi_dyn_V(:,:,2)
  do it=1,nh
    sf(it)=sqrt(cmplx(BSS_eh_f(it),kind=DP))
    df(it)=cmplx(BSS_dipoles_opt(1,it),kind=DP)
@@ -241,12 +251,15 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  if (l_exc.and..not.l_qp) call warning('[Chi/BSK] BSEChiOut= "'//trim(BS_K_Chi_out)//&
 &  '" on KS transitions: the reference bubble is the KS one')
  !
- ! Frequencies: z=0 first, then the BSE grid
+ ! Frequencies: z=0 first, then the BSE grid. A static kernel is the same at every z and the
+ ! static Casida reads z = 0 only: z = 0 alone (no BSE response is solved on the grid)
  !
  nw=W%n_freqs+1
+ if (l_nqs) nw=1
+ if (l_nqs) call msg('r','[Chi/BSK] static kernel: z = 0 only (the BSE frequency grid is not used)')
  allocate(zz(nw),err_w(nw),rcp_w(nw))
  zz(1)=(0._DP,0._DP)
- zz(2:)=cmplx(W%p(:),kind=DP)
+ if (nw>1) zz(2:)=cmplx(W%p(:),kind=DP)
  !
  call Chi_alloc(ng,nw)
  Chi_freqs=cmplx(zz,kind=SP)
@@ -254,8 +267,10 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  H0=cmplx(BS_mat,kind=DP)
  !
  ! BSEChiSolver= "diago": H0 = R diag(Ex) R^-1 once; chib(z) is then a sum over the eigenvalues
- l_diago=trim(BS_K_Chi_solver)=='diago'
- call msg('r','[Chi/BSK] BSEChiSolver (BSE response chib)',trim(BS_K_Chi_solver))
+ l_diago=trim(BS_K_Chi_solver)=='diago'.and..not.l_nqs
+ if (.not.l_nqs) call msg('r','[Chi/BSK] BSEChiSolver (BSE response chib)',trim(BS_K_Chi_solver))
+ if (l_nqs.and.trim(BS_K_Chi_solver)=='diago') &
+&  call msg('r','[Chi/BSK] BSEChiSolver= "diago" not used: a static kernel needs no BSE response')
  if (l_diago) then
    call timing('ChiExport diago',OPR='start')
    allocate(Ex(nh),Pv(ng,nh),Qv(nh,ng))
@@ -471,7 +486,10 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    allocate(chs(ns,ns),c0s(ns,ns),fs(ns,ns),Ps(ns,ns))
    !$omp do schedule(dynamic)
    do iw=iw_range(1),iw_range(2)
-     if (l_diago) then
+     ierr=0
+     if (l_nqs) then
+       chib=(0._DP,0._DP)
+     else if (l_diago) then
        call TDDFT_Chi_spectral_response(zz(iw),Ex,Pv,Qv,Chi_dyn_c,chib,ierr)
      else
        call TDDFT_Chi_full_response(zz(iw),H0,Vf,sf,Chi_dyn_c,chib,ierr)
@@ -558,19 +576,34 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! Head check, valid at any q: the G=0 element of chib (our vertices) must be Yambo's own
  ! coupled response, built from its oscillators BSS_dipoles_opt on every row of BS_mat:
  ! the fxc=0 limit of the Casida solver, scaled by c.
+ ! Static kernels: one probe frequency below the window, with a broadening (one solve of the
+ ! BSE matrix here instead of one per BSE frequency)
  allocate(F0(ng,ng))
  F0=(0._DP,0._DP)
- do is=1,9
-   iws(is)=max(2,min(nw,2+((nw-2)*(is-1))/8))
- enddo
+ if (l_nqs) then
+   nchk=1
+   zc(1)=cmplx(0.5_DP*minval(abs(E_ref(:n))),0.01_DP,kind=DP)
+   allocate(chib(ng,ng))
+   call TDDFT_Chi_full_response(zc(1),H0,Vf,sf,Chi_dyn_c,chib,ierr)
+   hc(1)=chib(1,1)
+   if (ierr/=0) hc(1)=(0._DP,0._DP)
+   deallocate(chib)
+ else
+   nchk=9
+   do is=1,9
+     iws(is)=max(2,min(nw,2+((nw-2)*(is-1))/8))
+     zc(is)=zz(iws(is))
+     hc(is)=head(iws(is))
+   enddo
+ endif
  rr=(0._DP,0._DP)
- do is=1,9
-   call TDDFT_Chi_full_dynamic_response(zz(iws(is)),H0,F0,Vf,sf,Chi_dyn_c,df,rr(is),ierr)
+ do is=1,nchk
+   call TDDFT_Chi_full_dynamic_response(zc(is),H0,F0,Vf,sf,Chi_dyn_c,df,rr(is),ierr)
    if (ierr/=0) rr(is)=(0._DP,0._DP)
  enddo
  ! best complex scale lam (exactly c when the conventions agree), then the residual
- lam=sum(conjg(rr)*head(iws))/max(sum(abs(rr)**2),tiny(1._DP))
- head_err=sqrt(sum(abs(head(iws)-lam*rr)**2)/max(sum(abs(head(iws))**2),tiny(1._DP)))
+ lam=sum(conjg(rr(:nchk))*hc(:nchk))/max(sum(abs(rr(:nchk))**2),tiny(1._DP))
+ head_err=sqrt(sum(abs(hc(:nchk)-lam*rr(:nchk))**2)/max(sum(abs(hc(:nchk))**2),tiny(1._DP)))
  call msg('r','[Chi/BSK] head of the exported response vs the BSE response: residual, |scale/c|, arg(scale)',&
 &         (/real(head_err,SP),real(abs(lam)/Chi_dyn_c,SP),real(atan2(aimag(lam),real(lam)),SP)/))
  if (head_err>1.E-4_DP.or.abs(abs(lam)/Chi_dyn_c-1._DP)>1.E-4_DP) &
@@ -633,14 +666,13 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    enddo
    nqs_err=0._DP
    nqs_nrm=0._DP
-   do is=1,9,4
-     call TDDFT_Chi_full_response(zz(iws(is)),Mq,Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,Ps,ierr)
-     if (ierr/=0) cycle
-     call TDDFT_Chi_full_response(zz(iws(is)),Hw(:nr,:nr),Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,chib,ierr)
-     if (ierr/=0) cycle
-     nqs_err=max(nqs_err,maxval(abs(Ps-chib)))
-     nqs_nrm=max(nqs_nrm,maxval(abs(chib)))
-   enddo
+   ! at the probe frequency of the head check
+   call TDDFT_Chi_full_response(zc(1),Mq,Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,Ps,ierr)
+   if (ierr==0) call TDDFT_Chi_full_response(zc(1),Hw(:nr,:nr),Vf(S(:ns),:nr),sf(:nr),Chi_dyn_c,chib,ierr)
+   if (ierr==0) then
+     nqs_err=maxval(abs(Ps-chib))
+     nqs_nrm=maxval(abs(chib))
+   endif
    call msg('r','[Chi/BSK] NQS: response of E + Kf vs the exchange-free BSE response (max relative difference)',&
 &           real(nqs_err/max(nqs_nrm,tiny(1._DP)),SP))
    deallocate(chib,Ps,Hw,Ed,Wd,Kd,fq,Mq)

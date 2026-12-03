@@ -1116,6 +1116,21 @@ exported from the same coupled run, and is used with `BSEmod= "resonant"`. `K_ke
 on a mismatch (from the `Chi_convention` string). Singular values below 1e-6 of the largest
 are dropped (the Chi vertices behind them are exported from single-precision wavefunctions).
 
+Lean export of the static kernels. A static kernel needs only the W part of the BSE matrix and
+the pair functions, not the BSE response. So for "nqs", "nqs-res", "nqsg-res", "nqsa-res" the
+export (`K_Chi_export.F`) writes z = 0 only (the BSE frequency grid is not used), skips
+`BSEChiSolver= "diago"` and the BSE response in the frequency loop, and does the head check and
+the "E + Kf vs E + W" check once, at a probe frequency below the window (0.5 x the lowest
+transition, broadening 0.01 Ha). The resonant-only kernels are exported from a resonant (TDA) BSE
+(`BSEmod= "resonant"`, allowed in `K_driver_init.F` for these three modes; `K_kernel.F` then
+collects the excitation vertices only), so no coupled matrix is built: in 5+5 bands (14400
+transitions) one matrix copy is 3.3 GB instead of 13 GB. `K_solvers.F` does not run the BSE
+solver after a static-kernel export (the BSE reference is a run of its own). "nqs" (coupling)
+still exports from the coupled BSE, with the same z = 0 and one-probe reductions.
+`tests/chi_dynamic`: the split of the resonant block alone equals the resonant block of the
+coupled split. `nqs_exact.sh` sets `BSEmod` of the export to the mode's and redoes an export made
+before from the coupled BSE.
+
 P in ndb.Chi is the response of E + Kf on the kernel's rows (no inverse of chi0, which is
 singular when there are more G than transitions); the export compares it with the response
 of the exchange-free BSE matrix E + W (equal when the kernel is exact). The report prints:

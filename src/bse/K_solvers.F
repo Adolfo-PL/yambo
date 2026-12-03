@@ -8,6 +8,7 @@
 subroutine K_solvers(iq,Ken,Xk,q,X_static,W_bss)
  !
  use stderr,         ONLY:intc
+ use com,            ONLY:msg
  use frequency,      ONLY:w_samp
  use electrons,      ONLY:levels
  use R_lattice,      ONLY:bz_samp
@@ -54,6 +55,20 @@ subroutine K_solvers(iq,Ken,Xk,q,X_static,W_bss)
  ! then reuses the same BS_mat
  !
  if (trim(BS_K_Chi_out)/='none') call K_Chi_export(iq,Ken,Xk,W_bss)
+ !
+ ! A static kernel ("nqs", "nqs-res", "nqsg-res", "nqsa-res") is all such a run is for: the BSE
+ ! solver is not run (its spectrum is the BSE reference, a run of its own)
+ if (trim(BS_K_Chi_out)=='nqs'.or.trim(BS_K_Chi_out)=='nqs-res'.or.trim(BS_K_Chi_out)=='nqsg-res'.or.&
+&    trim(BS_K_Chi_out)=='nqsa-res') then
+   call msg('r','[Chi/BSK] static kernel exported: the BSE solver of this run is skipped')
+   call BSS_free( )
+   call BSS_MAGN_free( )
+   call BSS_DICH_free( )
+   call BSS_PL_free( )
+   YAMBO_FREE(BS_mat)
+   call BS_blks_free(1)
+   return
+ endif
  !
  ! Frequency-dependent CHI kernel: one solve per frequency replaces the requested solver
  !

@@ -980,6 +980,13 @@ contains
     dev=maxval(abs(Koff-Wf))/maxval(abs(Wf))
     call check('NQS ('//trim(rows)//' rows): W part of the BSE matrix from the split',info,&
 &              cmplx(1._DP+dev,0._DP,kind=DP),(1._DP,0._DP))
+    ! the TDA export (a resonant BSE run): the split of the resonant block alone is the resonant
+    ! block of the coupled split (the exchange of the resonant rows uses only their vertices)
+    call TDDFT_Chi_exchange_free_split('nq',M(:n,:n),vb(:,:n),st(:n),d,xg,c_fac,Et(:n),Kref(:n,:n),Ed(:n),Wd(:n),info)
+    dev=maxval(abs(Kref(:n,:n)-Koff(:n,:n)))/maxval(abs(Koff(:n,:n)))
+    call check('NQS ('//trim(rows)//' rows): split of the resonant block alone = resonant block of the split',info,&
+&              cmplx(1._DP+dev,0._DP,kind=DP),(1._DP,0._DP))
+    call TDDFT_Chi_exchange_free_split('nq',M,vb,st,d,xg,c_fac,Et,Koff,Ed,Wd,info)
     ! 1. exact regime
     call TDDFT_Chi_static_nq_kernel(Koff,vb,st,c_fac,1.E-12_DP,f,rank,sv,resid,info)
     Kf=kf_of(f,vb,st)

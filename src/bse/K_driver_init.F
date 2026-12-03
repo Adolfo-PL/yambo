@@ -73,7 +73,11 @@ subroutine K_driver_init(what,iq,Ken,Xk)
 &      trim(BS_K_Chi_out)/='nqsg-res'.and.trim(BS_K_Chi_out)/='nqsa-res') &
 &    call error('[Chi/BSK] BSEChiOut must be "none", "exc", "full", "mdr", "nq", "nqs", "nqs-res", "nqsg-res" or "nqsa-res"')
    if (BS_K_is_Chi) call error('[Chi/BSK] BSEChiOut exports a kernel from a BSE: use BSKmod= "SEX" (or Hartree), not "CHI"')
-   if (.not.BS_K_coupling) call error('[Chi/BSK] BSEChiOut needs BSEmod= "coupling": only the coupled response is a physical P')
+   ! The exact and first-order kernels need the coupled response; the static TDA kernels only the
+   ! resonant W block, so they are exported from a resonant (TDA) BSE as well
+   if (.not.BS_K_coupling.and.trim(BS_K_Chi_out)/='nqs-res'.and.trim(BS_K_Chi_out)/='nqsg-res'.and.&
+&      trim(BS_K_Chi_out)/='nqsa-res') &
+&    call error('[Chi/BSK] BSEChiOut needs BSEmod= "coupling": only the coupled response is a physical P')
    if (have_gpu) call error('[Chi/BSK] BSEChiOut: CPU build only')
    ! P^-1 = chib^-1 + v(bar) needs the exchange in the BSE: Lkind= tilde removes it (below)
    if (STRING_match(BSE_L_kind,"tilde").or..not.BS_res_K_exchange) &

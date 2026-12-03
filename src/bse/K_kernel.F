@@ -734,9 +734,13 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
          if (i_T_dyn>BS_K_dim(1)) call error('[Chi/BSK] BSEChiDyn: use BSEmod= "coupling" or "resonant"')
          if (l_BS_ares_from_res) then
            Chi_dyn_V(:,i_T_dyn,1)=cmplx(chi_R_res(:,i_Tp),kind=DP)
-           Chi_dyn_V(:,i_T_dyn,2)=cmplx(chi_R_cpl(:,i_Tp),kind=DP)
            Chi_dyn_s(i_T_dyn)=sqrt(real(BS_T_grp(i_Tgrp_p)%f(i_Tp),DP))
-           Chi_dyn_filled(i_T_dyn,:)=.TRUE.
+           Chi_dyn_filled(i_T_dyn,1)=.TRUE.
+           ! the de-excitation vertex: collected with coupling or BSEChiDyn, not by a TDA export
+           if (allocated(chi_R_cpl)) then
+             Chi_dyn_V(:,i_T_dyn,2)=cmplx(chi_R_cpl(:,i_Tp),kind=DP)
+             Chi_dyn_filled(i_T_dyn,2)=.TRUE.
+           endif
          else
            Chi_dyn_V(:,i_T_dyn,i_ra)=cmplx(chi_R_res(:,i_Tp),kind=DP)
            if (i_ra==1) Chi_dyn_s(i_T_dyn)=sqrt(real(BS_T_grp(i_Tgrp_p)%f(i_Tp),DP))

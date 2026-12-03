@@ -34,7 +34,9 @@
 # NG (RL), in prod/ (the basis is in the job names, so another NG makes new runs):
 #   nq<m><NG><s>_ref  : the BSE of bcp.in in the 3D basis (no BSEGinplane, BSENGexx= NG RL)
 #   nq<m><x><NG><s>_kx  : the export of kx_bse.in at q1 with the NQS mode, BSENGexx = BSENGfxc =
-#                   NG RL, no BSEGinplane, BEnSteps= NSTEP (the static Casida uses w = 0 only)
+#                   NG RL, no BSEGinplane, BSEmod of the mode: resonant for the TDA kernels (the
+#                   lean export: no coupled matrix), coupling for "nqs"; the kernel at w = 0 only,
+#                   and no BSE solver after it
 #   nq<m><x><NG><s>_cas : the static Casida of cas0.in in the same basis, reading the export
 # <m> is r or c; <x> is empty for METHOD=c, g for METHOD=b and a for METHOD=a; <s> names the options that change
 # the inputs: _b13_14 for BANDS=13-14 (BSEBands of all three inputs), _ks for QP=0 (no KfnQPdb or
@@ -132,6 +134,8 @@ flush () {   # this job's blocks, each appended in one piece under a lock
 trap flush EXIT
 
 # --- the fork: the NQS kernel, and a binary built after it ---
+grep -q "l_tda" $YSRC/src/bse/K_Chi_export.F 2>/dev/null || {
+  echo "!!! $YSRC lacks the lean (TDA) export of the static kernels: git pull there"; exit 1; }
 grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null || {
   echo "!!! $YSRC lacks BSEChiOut= \"nqs\": git pull there (branch claude/nbd-file-generation-path-yidcr2)"; exit 1; }
 [ $METHOD = b ] && { grep -q "TDDFT_Chi_perG_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null &&
@@ -139,7 +143,8 @@ grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/
 [ $METHOD = a ] && { grep -q "TDDFT_Chi_elementwise_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null ||
   { echo "!!! $YSRC lacks BSEChiOut= \"nqsa-res\" (METHOD=a): git pull there"; exit 1; }; }
 command -v flock >/dev/null || { echo "!!! flock not found (the lock of the shared BSE reference)"; exit 1; }
-for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F); do
+for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F src/bse/K_solvers.F \
+         src/bse/K_driver_init.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F); do
   [ "$(which yambo)" -nt $YSRC/$f ] || { echo "!!! $(which yambo) is older than $YSRC/$f: make yambo"; exit 1; }
 done
 python3 -c "import numpy" 2>/dev/null || { echo "!!! python3 lacks numpy (spectrum comparison)"; exit 1; }
@@ -295,11 +300,14 @@ export_run () {   # m NG : the export (kept if done); sets KX ROWS NGK RANK SV R
   done_l='NQS: transitions (rows), G vectors, rank'
   [ $METHOD = b ] && done_l='NQSG: transitions (rows), G vectors'
   [ $METHOD = a ] && done_l='NQSA: transitions (rows), G vectors'
-  if [ -s $P/$KX/ndb.Chi ] && [ -n "$(nqs_line $KX "$done_l")" ]; then
+  # a resonant-only (TDA) kernel is exported from a resonant BSE (the lean export); an export made
+  # before, from the coupled BSE, is redone so that its time is that of the lean one
+  if [ -s $P/$KX/ndb.Chi ] && [ -n "$(nqs_line $KX "$done_l")" ] &&
+     { [ $1 = cpl ] || grep -q "TDA export: kernel from the resonant BSE" $P/r-${KX}_* 2>/dev/null; }; then
     echo "  $KX exists: kept"
   else
     fresh $KX; REDO=1
-    mkin $P/kx_bse.in $P/$KX.in SET BSEChiOut "$OUT" Q1 DEL BSEGinplane SET BSENGexx "$2 RL" \
+    mkin $P/kx_bse.in $P/$KX.in SET BSEChiOut "$OUT" SET BSEmod "$BSEMOD" Q1 DEL BSEGinplane SET BSENGexx "$2 RL" \
          SET BSENGfxc "$2 RL" SET BEnSteps "$NSTEP" "${COMMON[@]}" || return 1
     cutchk $P/$KX.in || return 1
     wscreen || return 1
