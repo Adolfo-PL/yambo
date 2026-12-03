@@ -1195,8 +1195,8 @@ reciprocal vector); the second Phi^-1 of the kernel carries a complex conjugate,
 (f Hermitian); the occupation factor is 1/sqrt(f_t f_t'), equal to the slides' 1/(f_v - f_c)
 in an insulator. Restrictions: optical q (`BSEQptR 1 | 1`), resonant rows (TDA), as many
 valence as conduction states and no transition dropped by the window, norm-conserving
-pseudopotentials, one MPI task. Memory: the pairs on the kernel G set, 16 N_t^2 N_G bytes
-(6.4 GB for 576 transitions and 1211 G). Report lines:
+pseudopotentials, one MPI task. Memory: the pairs on the kernel G set in single precision, 8 N_t^2 N_G bytes
+(3.2 GB for 576 transitions and 1211 G; each G is inverted in double precision). Report lines:
 
 ```text
 [Chi/BSK] NQSG: transitions (rows), G vectors, all (v k1, c k2) pairs
@@ -1229,7 +1229,12 @@ truncation or RIM (Volodymyr's setup): the screening is recomputed once in `prod
 `prod/w.in` without `rim_cut`, `CUTGeo`, `RandQpts`, `RandGvec` (under its own lock) and the runs
 read it; `CUT=norimw` keeps the slab cutoff and drops RIM-W only. Job names get `_nc`/`_nrw`; the
 script stops if a cutoff or RIM line survives in a generated input. Without truncation the layer
-interacts with its periodic images, so the results depend on the vacuum of the cell (20 A here). Tests: `tests/chi_dynamic`,
+interacts with its periodic images, so the results depend on the vacuum of the cell (20 A here). `BROAD`
+(eV) and `NSTEPS` set the broadening and the energy steps of the BSE and Casida spectra (in those
+job names, `_br0p05_n1500`; the export is unchanged). Each job writes its summary block at once,
+with the wall time and CPU hours of each run from the `[Time-Profile]` line of its report (CPU
+hours = wall x 48 cores per node x nodes) and of the two chains: BSE = the BSE run; Nanoquanta =
+export + Casida (with `CUT=0` also the screening `w_nc`, which both chains need). Tests: `tests/chi_dynamic`,
 `nqsg_checks`. Not run on a material yet.
 
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more

@@ -104,7 +104,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! "nqsg-res": valence and conduction states (BZ k, band), the state of each transition, the
  ! per-G pair matrices X, the per-G "inverse" vpg, its smallest rcond and |vpg v - 1|
  integer,     allocatable :: kv(:),bv(:),kc(:),bc(:),iv(:),ic(:),map_v(:,:),map_c(:,:)
- complex(DP), allocatable :: Xpair(:,:,:),vpg(:,:)
+ complex(SP), allocatable :: Xpair(:,:,:)
+ complex(DP), allocatable :: vpg(:,:)
  integer                  :: na,na_c
  real(DP)                 :: nqsg_rc,nqsg_dev,nqsg_diag,nqsg_nrm
  ! per-G diagnostics of "nqsg-res": rcond and max |vp v| of each G, the G sorted by rcond
@@ -375,7 +376,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    nqsg_nrm=0._DP
    do it=1,n
      do ig=2,ns
-       nqsg_diag=max(nqsg_diag,abs(Xpair(iv(it),ic(it),ig)-Vf(S(ig),it)))
+       nqsg_diag=max(nqsg_diag,abs(cmplx(Xpair(iv(it),ic(it),ig),kind=DP)-Vf(S(ig),it)))
        nqsg_nrm=max(nqsg_nrm,abs(Vf(S(ig),it)))
      enddo
    enddo
@@ -386,7 +387,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
 &    '(relative '//trim(real2ch(real(nqsg_diag,SP)))//'): k or symmetry index error, no kernel')
    ! the diagonal is the vertex itself, its G = 0 element the optical head
    do it=1,n
-     Xpair(iv(it),ic(it),:)=Vf(S(:ns),it)
+     Xpair(iv(it),ic(it),:)=cmplx(Vf(S(:ns),it),kind=SP)
    enddo
    allocate(rc_g(ns),vp_g(ns))
    call TDDFT_Chi_perG_inverse(Xpair,iv,ic,vpg,nqsg_rc,nqsg_dev,ierr,rc_g,vp_g)

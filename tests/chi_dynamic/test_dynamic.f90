@@ -12,7 +12,7 @@ program test_chi_dynamic
   !  2. Yambo's static machinery: the matrix K_stored_in_a_big_matrix assembles
   !     and the Lorentzian sums of K_diago_response_functions, for a static
   !     Hermitian fxc that is real in real space.
-  use pars, only: DP
+  use pars, only: SP,DP
   use TDDFT_Chi_dynamic_m, only: TDDFT_Chi_dynamic_kernel,TDDFT_Chi_dynamic_response,&
 &   TDDFT_Chi_pair_response,TDDFT_Chi_pair_bubble,TDDFT_Chi_kernel_from_response,&
 &   TDDFT_Chi_full_response,TDDFT_Chi_full_bubble,TDDFT_Chi_full_dynamic_response,&
@@ -1070,9 +1070,10 @@ contains
     ! 5. the contraction with the SVD pseudo-inverse of full-rank v = the "nqs" kernel
     ! 6. error codes: a singular X(:,:,G) (23), an index outside X (20)
     integer, parameter :: nk=4,na=nk,ngx=6,nb=2,nab=2*nb,nh2=nb*nb*nb
-    complex(DP) :: X(na,na,ngx),Y(na,na),vp(na,ngx),vref(na,ngx),v(ngx,na),P(na,na),Kw(na,na)
+    complex(SP) :: X(na,na,ngx),X2(nab,nab,ngx)
+    complex(DP) :: XD(na,na),Y(na,na),vp(na,ngx),vref(na,ngx),v(ngx,na),P(na,na),Kw(na,na)
     complex(DP) :: H(na,na),Kf(na,na),Kref(na,na),fx(ngx,ngx),f2(ngx,ngx),st(na)
-    complex(DP) :: X2(nab,nab,ngx),vp2(nh2,ngx),vr2(nh2,ngx)
+    complex(DP) :: vp2(nh2,ngx),vr2(nh2,ngx)
     real(DP) :: rcmin,dev,dref,resid,rd,sv(2),c_fac,rc_g(ngx),vp_g(ngx)
     integer :: iv(na),ic(na),iv2(nh2),ic2(nh2),t,ig,i,j,k,a,b,info,rank
     c_fac=0.37_DP
@@ -1082,20 +1083,21 @@ contains
       st(t)=cmplx(sqrt(0.7_DP+0.05_DP*t),0._DP,kind=DP)
     enddo
     do ig=1,ngx
-      call random_matrix(X(:,:,ig))
+      call random_matrix(XD)
       do t=1,na
-        X(t,t,ig)=X(t,t,ig)+cmplx(1.5_DP,0._DP,kind=DP)
+        XD(t,t)=XD(t,t)+cmplx(1.5_DP,0._DP,kind=DP)
       enddo
+      X(:,:,ig)=cmplx(XD,kind=SP)
     enddo
     ! 1.
     call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
     do ig=1,ngx
-      Y=X(:,:,ig)
+      Y=cmplx(X(:,:,ig),kind=DP)
       call inv(Y)
       do t=1,na
         vref(t,ig)=Y(t,t)
       enddo
-      v(ig,:)=[(X(t,t,ig),t=1,na)]
+      v(ig,:)=[(cmplx(X(t,t,ig),kind=DP),t=1,na)]
     enddo
     rd=maxval(abs(vp-vref))/maxval(abs(vref))
     call check('NQSG: vp(t,G) = diagonal of the inverse of each X(:,:,G)',info,cmplx(1._DP+rd,0._DP,kind=DP),&
@@ -1117,14 +1119,14 @@ contains
     do ig=1,ngx
       do j=1,na
         do i=1,na
-          if (i/=j) X(i,j,ig)=zero
+          if (i/=j) X(i,j,ig)=(0._SP,0._SP)
         enddo
       enddo
     enddo
     call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
     do ig=1,ngx
       do t=1,na
-        vref(t,ig)=1._DP/X(t,t,ig)
+        vref(t,ig)=1._DP/cmplx(X(t,t,ig),kind=DP)
       enddo
     enddo
     rd=maxval(abs(vp-vref))/maxval(abs(vref))
@@ -1133,7 +1135,7 @@ contains
     ! reading (a) directly ("nqsa-res"), the per-G diagnostics of a diagonal X (rcond = min/max
     ! |diagonal| in the 1-norm, |vp v| = 1)
     do ig=1,ngx
-      v(ig,:)=[(X(t,t,ig),t=1,na)]
+      v(ig,:)=[(cmplx(X(t,t,ig),kind=DP),t=1,na)]
     enddo
     call TDDFT_Chi_elementwise_inverse(v,vr2(:na,:),dref,info)
     rd=maxval(abs(vr2(:na,:)-vp))/maxval(abs(vp))
@@ -1164,10 +1166,11 @@ contains
     endif
     ! 3. states i = (k, band): valence (k,1..nb) and conduction (k,1..nb); t = (k, v, c)
     do ig=1,ngx
-      call random_matrix(X2(:,:,ig))
+      call random_matrix(Y)
       do i=1,nab
-        X2(i,i,ig)=X2(i,i,ig)+cmplx(2._DP,0._DP,kind=DP)
+        Y(i,i)=Y(i,i)+cmplx(2._DP,0._DP,kind=DP)
       enddo
+      X2(:,:,ig)=cmplx(Y,kind=SP)
     enddo
     t=0
     do k=1,2
@@ -1181,7 +1184,7 @@ contains
     enddo
     call TDDFT_Chi_perG_inverse(X2,iv2,ic2,vp2,rcmin,dev,info)
     do ig=1,ngx
-      Y=X2(:,:,ig)
+      Y=cmplx(X2(:,:,ig),kind=DP)
       call inv(Y)
       do t=1,nh2
         vr2(t,ig)=Y(ic2(t),iv2(t))
@@ -1192,11 +1195,12 @@ contains
 &              (1._DP,0._DP))
     ! 4. the contraction, on the cross-pair vp of 1.
     do ig=1,ngx
-      call random_matrix(X(:,:,ig))
+      call random_matrix(XD)
       do t=1,na
-        X(t,t,ig)=X(t,t,ig)+cmplx(1.5_DP,0._DP,kind=DP)
+        XD(t,t)=XD(t,t)+cmplx(1.5_DP,0._DP,kind=DP)
       enddo
-      v(ig,:)=[(X(t,t,ig),t=1,na)]
+      X(:,:,ig)=cmplx(XD,kind=SP)
+      v(ig,:)=[(cmplx(X(t,t,ig),kind=DP),t=1,na)]
     enddo
     call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
     call random_matrix(Kw)
@@ -1231,7 +1235,7 @@ contains
     call check('NQSG: contraction with (v^H v)^-1 v^H = the "nqs" kernel (full rank)',info,&
 &              cmplx(1._DP+rd+resid,0._DP,kind=DP),(1._DP,0._DP))
     ! 6.
-    X(:,:,3)=zero
+    X(:,:,3)=(0._SP,0._SP)
     call TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,info)
     if (info/=23) then
       print *,'FAIL: NQSG singular pair matrix not reported, ierr=',info

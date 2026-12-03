@@ -50,6 +50,12 @@
 # RIM at all: the screening is recomputed without them in prod/w_nc (from prod/w.in, once, under a
 # lock) and the three runs read it. Job names get _nrw or _nc. Without truncation the layer
 # interacts with its images: the results depend on the vacuum of the cell.
+# BROAD (eV) and NSTEPS set the broadening (BDmRange) and the energy steps (BEnSteps) of the two
+# spectra (BSE and Casida); they go into those two job names (_br0p05, _n1500), the export is
+# unchanged. Each job writes its block of the summary at once (no interleaving with other jobs),
+# with the wall time and CPU hours of each run ([Time-Profile] of its report; CPU hours = wall x
+# NODE_CORES x nodes, the cores of the node the job holds) and of the two chains: BSE = the BSE
+# run; Nanoquanta = export + Casida (with CUT=0 the screening w_nc is listed: both chains need it).
 # The Casida run starts only if the export reports rank = transitions and residual <= 1e-6, or
 # with FORCE=1 also for a projected (not exact) kernel, then labelled so: its spectrum is not
 # expected to match. The two spectra are compared (max relative difference of Re and Im,
@@ -72,6 +78,9 @@ BANDS=${BANDS:-}                     # e.g. 13-14: BSEBands of the three runs (e
 QP=${QP:-1}                          # 0: DFT energies (drop KfnQPdb/KfnQP_E from the inputs)
 METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse; a: 1/Phi (b, a: resonant)
 CUT=${CUT:-1}                        # 1: as the inputs; norimw: no RIM-W; 0: no truncation, no RIM (new screening)
+BROAD=${BROAD:-}                     # eV: broadening of the two spectra (empty: as the inputs)
+NSTEPS=${NSTEPS:-}                   # energy steps of the two spectra (empty: as the inputs)
+NODE_CORES=${NODE_CORES:-48}         # cores of one node (Stokes: 48), for the CPU hours
 
 if type module >/dev/null 2>&1 && [ -n "$SLURM_JOB_ID" ]; then
   module purge
@@ -89,6 +98,14 @@ case $SCAN_MODE in res|cpl) ;; *) echo "!!! SCAN_MODE=$SCAN_MODE: use res or cpl
 case $METHOD in c|b|a) ;; *) echo "!!! METHOD=$METHOD: use c, b or a"; exit 1;; esac
 case $QP in 0|1) ;; *) echo "!!! QP=$QP: use 1 (as the inputs) or 0 (DFT energies)"; exit 1;; esac
 case $CUT in 1|0|norimw) ;; *) echo "!!! CUT=$CUT: use 1, norimw or 0"; exit 1;; esac
+[ -z "$BROAD" ] || [[ $BROAD =~ ^[0-9]*\.?[0-9]+$ ]] || { echo "!!! BROAD=$BROAD: a broadening in eV, e.g. 0.05"; exit 1; }
+[ -z "$NSTEPS" ] || [[ $NSTEPS =~ ^[0-9]+$ ]] || { echo "!!! NSTEPS=$NSTEPS: a number of energy steps"; exit 1; }
+SPS=""                               # spectrum options: in the names of the BSE and Casida runs
+[ -n "$BROAD" ] && SPS="${SPS}_br${BROAD/./p}"
+[ -n "$NSTEPS" ] && SPS="${SPS}_n$NSTEPS"
+SPEC=()
+[ -n "$BROAD" ] && SPEC+=(ROW BDmRange " $BROAD | $BROAD | eV")
+[ -n "$NSTEPS" ] && SPEC+=(SET BEnSteps "$NSTEPS")
 if [ $METHOD != c ]; then   # the per-G and element-wise inverses are resonant-only (TDA) kernels
   { [ $STAGE = cpl ] || [ $STAGE = all ] || { [ $STAGE = scan ] && [ $SCAN_MODE = cpl ]; }; } &&
     { echo "!!! METHOD=$METHOD is resonant only: STAGE=res or scan with SCAN_MODE=res"; exit 1; }
@@ -104,7 +121,15 @@ SUF=""
 [ $CUT = 0 ] && SUF="${SUF}_nc"
 WJ=w; [ $CUT = 0 ] && WJ=w_nc        # the screening the runs read
 TOP=$PWD; P=$TOP/prod
-SUM=$P/nqs_exact_summary.txt
+SUMF=$P/nqs_exact_summary.txt        # the summary; this job's block is collected in SUM, appended at exit
+SCANF=$P/nqs_scan.txt
+SUM=$(mktemp $P/.nqs_sum.XXXXXX) && SCANT=$(mktemp $P/.nqs_scan.XXXXXX) || { echo "!!! cannot write in prod/"; exit 1; }
+flush () {   # this job's blocks, each appended in one piece under a lock
+  [ -s $SUM ] && { flock 7; cat $SUM >> $SUMF; } 7>$SUMF.lock
+  [ -s $SCANT ] && { flock 7; cat $SCANT >> $SCANF; } 7>$SCANF.lock
+  rm -f $SUM $SCANT
+}
+trap flush EXIT
 
 # --- the fork: the NQS kernel, and a binary built after it ---
 grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null || {
@@ -145,11 +170,11 @@ if [ "$STAGE" != scan ] && [ "$FORCE" != 1 ]; then
   [ "$STAGE" = res ] || [ "$NG_CPL" -ge $((2 * NT)) ] || msg="$msg\n!!! NG_CPL=$NG_CPL < $((2 * NT)) coupled rows (FORCE=1 runs the projection)"
 fi
 # memory of the export's frequency loop: 8 NG x NG complex(DP) matrices per OpenMP thread; METHOD=b
-# adds the pair functions of all (v k1, c k2) on NG G and two square pair matrices per thread
+# adds the pair functions of all (v k1, c k2) on NG G (single precision) and two square pair matrices per thread
 memchk () {   # NG (RL; the G count is a little larger after the shell closure)
   local need mem=${SLURM_MEM_PER_NODE:-0}
   need=$(awk -v n=$1 -v t=$OMP_NUM_THREADS -v m=$METHOD -v a=$((NKBZ * NV)) 'BEGIN{
-    b=8*16*(1.05*n)^2*t; if (m=="b") b+=16*a*a*1.05*n+2*16*a*a*t; printf "%d", b/1048576}')
+    b=8*16*(1.05*n)^2*t; if (m=="b") b+=8*a*a*1.05*n+2*16*a*a*t; printf "%d", b/1048576}')
   [ "$mem" -gt 0 ] && [ "$need" -gt $((mem * 8 / 10)) ] &&
     echo "!!! the export with $1 RL needs about $((need / 1024)) GB ($OMP_NUM_THREADS threads) > 80% of the job's $((mem / 1024)) GB: fewer threads (--cpus-per-task) or a smaller NG"
 }
@@ -217,6 +242,15 @@ run () {    # job -J-string done-test
 nqs_line () { awk -F: -v p="[Chi/BSK] $2" '{l=$0; sub(/^ */,"",l)} index(l,p)==1{v=$NF} END{print v}' $P/r-$1_* 2>/dev/null; }
 low () { awk '/lowest excitation energies/{v=$0} END{sub(/.*: */,"",v); print v}' $P/r-$1_* 2>/dev/null; }
 bind () { awk '/binding energy, gap - lowest excitation/{v=$NF} END{print v}' $P/r-$1_* 2>/dev/null; }
+# wall seconds of a run, from "[Time-Profile]: 01h-02m-03s" (or 05m-32s, 27s, 1d-...) of its report
+tsec () { awk '/Time-Profile/{v=$NF} END{n=split(v,a,"-"); t=0; for(i=1;i<=n;i++){u=substr(a[i],length(a[i]));
+  x=substr(a[i],1,length(a[i])-1)+0; t+=x*(u=="d"?86400:u=="h"?3600:u=="m"?60:1)}; if (v!="") print t}' $P/r-$1_* 2>/dev/null; }
+NODES=${SLURM_JOB_NUM_NODES:-1}
+tline () {   # label seconds... : wall and CPU hours of the sum
+  local lab=$1 t=0 x; shift
+  for x in "$@"; do [ -n "$x" ] || { printf '  %-44s (time not in the report)\n' "$lab:"; return; }; t=$((t + x)); done
+  awk -v l="$lab" -v t=$t -v c=$((NODE_CORES * NODES)) 'BEGIN{printf "  %-44s %7d s = %7.3f h, %8.2f CPU hours (%d cores)\n", l":", t, t/3600, t*c/3600, c}'
+}
 
 # edits of all three inputs for BANDS and QP=0
 COMMON=()
@@ -302,7 +336,7 @@ export_run () {   # m NG : the export (kept if done); sets KX ROWS NGK RANK SV R
 mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectrum is the BSE one (FORCE: if it ran)
   local m=$1 ng ref cas exact=1 lab
   [ $m = res ] && ng=$NG_RES || ng=$NG_CPL
-  mvars $m; ref=nq$TAG$ng${SUF}_ref; cas=nq$XT$ng${SUF}_cas
+  mvars $m; ref=nq$TAG$ng${SUF}${SPS}_ref; cas=nq$XT$ng${SUF}${SPS}_cas
   echo "=== $m: BSEChiOut= $OUT, BSEmod= $BSEMOD, $ng RL 3D G, $NT resonant transitions ($DESC, $NKBZ k) ==="
   # 1. the export (first: a kernel that is not exact stops before the BSE)
   export_run $m $ng || return 1
@@ -338,7 +372,8 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
     if ls $P/o-$ref.*_q1_* >/dev/null 2>&1 && [ -n "$(low $ref)" ]; then echo "  $ref exists: kept"
     else
       fresh $ref
-      mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" "${COMMON[@]}" || return 1
+      mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" "${COMMON[@]}" \
+           "${SPEC[@]}" || return 1
       cutchk $P/$ref.in || return 1
       wscreen || return 1
       run $ref "$ref,$WJ" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
@@ -350,7 +385,7 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
   else
     fresh $cas
     mkin $P/cas0.in $P/$cas.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" \
-         SET BSENGfxc "$ng RL" "${COMMON[@]}" || return 1
+         SET BSENGfxc "$ng RL" "${COMMON[@]}" "${SPEC[@]}" || return 1
     cutchk $P/$cas.in || return 1
     run $cas "$cas,$KX,$WJ" "ls o-$cas.*_q1_* >/dev/null 2>&1" || return 1
   fi
@@ -382,11 +417,18 @@ PY
   local bb=$(bind $ref); [ -z "$bb" ] && [ -n "$gap" ] && bb=$(awk -v g=$gap -v e="$(low $ref)" 'BEGIN{split(e,x," "); printf "%.6f", g-x[1]}')
   echo "  binding [eV] (lowest transition of the window - lowest excitation): BSE $bb | Casida $(bind $cas)" |
     tee -a $SUM
+  { echo "  timing (from the [Time-Profile] of each report):"
+    [ $CUT = 0 ] && tline "screening w_nc (needed by both chains)" "$(tsec w_nc)"
+    tline "BSE: $ref" "$(tsec $ref)"
+    tline "Nanoquanta: export $KX" "$(tsec $KX)"
+    tline "Nanoquanta: Casida $cas" "$(tsec $cas)"
+    tline "Nanoquanta: export + Casida" "$(tsec $KX)" "$(tsec $cas)"
+  } | tee -a $SUM
   return $ok
 }
 
 scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs basis
-  local ng out=$P/nqs_scan.txt
+  local ng out=$SCANT
   mvars $SCAN_MODE
   { echo "# nqs scan ($(date)): BSEChiOut= $OUT, $NT resonant transitions ($DESC, $NKBZ k)"
     if [ $METHOD != c ]; then
@@ -408,6 +450,7 @@ scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs
   done
 }
 
+echo "=== job ${SLURM_JOB_ID:-local} ($(date)): $(basename $TOP), STAGE=$STAGE, $DESC" >> $SUM
 echo "=== nqs_exact: $(basename $TOP), STAGE=$STAGE, FORCE=$FORCE, $DESC, 1 task x $OMP_NUM_THREADS threads ($(date +%H:%M)) ==="
 case $STAGE in
   res)  mode res; exit $? ;;

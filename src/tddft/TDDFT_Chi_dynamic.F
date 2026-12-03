@@ -36,7 +36,7 @@
 ! fxc at +w through their own vertices, not a mirror of the resonant block.
 !
 module TDDFT_Chi_dynamic_m
- use pars, only: DP
+ use pars, only: SP,DP
  implicit none
  private
  public :: TDDFT_Chi_dynamic_kernel,TDDFT_Chi_dynamic_response
@@ -724,7 +724,8 @@ contains
  ! (Phi(k1 v1; k2 c2; G) -> Phi^-1, an (n_k n_v) x (n_k n_c) matrix at each G).
  ! X(:,:,G) is the square matrix of the pair functions of all (valence state i1, conduction
  ! state i2) pairs at plane wave G, in the convention of the Chi vertices: X(iv(t),ic(t),G) is
- ! v(G,t) for the transitions t of the BSE. For each G separately,
+ ! v(G,t) for the transitions t of the BSE. X is single precision, as the wavefunctions it comes
+ ! from (half the memory of the largest array of "nqsg-res"); each G is inverted in double:
  !   Y = X(:,:,G)^-1,   vp(t,G) = Y(ic(t),iv(t)),
  ! the entry of the inverse that belongs to transition t (sum_i2 X(i1,i2) Y(i2,i1') = delta).
  ! It inverts within one G: sum_G vp(t,G) v(G,t') = delta_tt' does not follow, and
@@ -735,7 +736,7 @@ contains
  ! ierr: 20 sizes or indices, 23 a singular X(:,:,G), 40 LAPACK
  !
  recursive subroutine TDDFT_Chi_perG_inverse(X,iv,ic,vp,rcmin,dev,ierr,rc_g,vp_g)
-   complex(DP), intent(in)  :: X(:,:,:)
+   complex(SP), intent(in)  :: X(:,:,:)
    integer,     intent(in)  :: iv(:),ic(:)
    complex(DP), intent(out) :: vp(:,:)
    real(DP),    intent(out) :: rcmin,dev
@@ -766,7 +767,7 @@ contains
    allocate(Y(na,na),ipiv(na),work(lwork),cw(2*na),rw(2*na))
    !$omp do schedule(dynamic) reduction(min:rcmin) reduction(max:err_g)
    do ig=1,ng
-     Y=X(:,:,ig)
+     Y=cmplx(X(:,:,ig),kind=DP)
      anorm=maxval(sum(abs(Y),dim=1))
      call zgetrf(na,na,Y,na,ipiv,info)
      if (info>0) then
@@ -787,7 +788,7 @@ contains
      endif
      do t=1,nh
        vp(t,ig)=Y(ic(t),iv(t))
-       if (present(vp_g)) vp_g(ig)=max(vp_g(ig),abs(vp(t,ig)*X(iv(t),ic(t),ig)))
+       if (present(vp_g)) vp_g(ig)=max(vp_g(ig),abs(vp(t,ig)*cmplx(X(iv(t),ic(t),ig),kind=DP)))
      enddo
    enddo
    !$omp end do
@@ -801,7 +802,7 @@ contains
    do t=1,nh
      do i=1,nh
        do ig=1,ng
-         P(i,t)=P(i,t)+vp(i,ig)*X(iv(t),ic(t),ig)
+         P(i,t)=P(i,t)+vp(i,ig)*cmplx(X(iv(t),ic(t),ig),kind=DP)
        enddo
      enddo
      P(t,t)=P(t,t)-one
