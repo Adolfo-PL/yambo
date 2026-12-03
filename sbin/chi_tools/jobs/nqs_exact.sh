@@ -30,6 +30,7 @@
 #   mkdir -p log && STAGE=scan sbatch nqs_exact.sh       # exports only, rank vs basis (SCAN)
 #   mkdir -p log && FORCE=1 NG_RES=3600 sbatch nqs_exact.sh  # Casida also with a projected kernel
 #   mkdir -p log && BANDS=13-14 QP=0 METHOD=b sbatch nqs_exact.sh  # slides' setup, per-G inverse
+#   mkdir -p log && BANDS=13-14 QP=0 BROAD=0.05 NSTEPS=1500 METHOD=m sbatch nqs_exact.sh  # MDR, fxc(w)
 # Per mode (res: "nqs-res" with BSEmod= "resonant"; cpl: "nqs" with BSEmod= "coupling") and basis
 # NG (RL), in prod/ (the basis is in the job names, so another NG makes new runs):
 #   nq<m><NG><s>_ref  : the BSE of bcp.in in the 3D basis (no BSEGinplane, BSENGexx= NG RL)
@@ -58,6 +59,16 @@
 # E_A is taken from the BSE: finding it from scratch needs a scan of the frozen frequency
 # (exact_kernel.sh STAGE=wscan), several exports. Coupled (the exact kernel needs it); the dump is
 # text of (2 N_t)^2 lines, so N_t is limited (2 N_t <= 6000).
+# METHOD=m: the Marini-Del Sole-Rubio kernel (BSEChiOut= "mdr", PRL 91, 256402: W to first order in
+# its off-diagonal part, its diagonal moved into the energies; needs no BSE solution), in the basis
+# of METHOD=e and against the same coupled BSE (nqe<s>_ref, shared under its lock): (1) nqm<s>_kx,
+# the export of kx_bse.in on the BSE's spectrum grid (BEnRange, BEnSteps, BDmRange of nqe<s>_ref;
+# fxc is not interpolated in frequency, so the grids must match); (2) nqm<s>_cas, the Casida of
+# cas0.in with BSEChiDyn: fxc(w) at every frequency, the spectrum without eigenvalues; (3)
+# nqm<s>_cst, the static Casida with fxc(0) (eigenvalues). The summary gives the first peak of each
+# spectrum, the binding (gap - peak) and its fraction of the BSE one, and the time of each step.
+# BSEChiDyn holds about three (2 N_t)^2 complex(8) matrices per thread: a job whose estimate
+# exceeds 80% of its memory stops before running.
 # CUT (Coulomb truncation): 1, as the inputs (slab cutoff, RIM, RIM-W); norimw, the slab cutoff and
 # RIM of the bare Coulomb but no RIM-W (W at q -> 0 as Yambo's default); 0, no truncation and no
 # RIM at all: the screening is recomputed without them in prod/w_nc (from prod/w.in, once, under a
@@ -90,7 +101,7 @@ YSRC=${YSRC:-$HOME/yambo-cpu}        # the fork's source
 BANDS=${BANDS:-}                     # e.g. 13-14: BSEBands of the three runs (empty: as in the inputs)
 QP=${QP:-1}                          # 0: DFT energies (drop KfnQPdb/KfnQP_E from the inputs)
 METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse; a: 1/Phi (b, a: resonant);
-                                     # e: the exact kernel frozen at the A exciton
+                                     # e: the exact kernel frozen at the A exciton; m: the MDR kernel, fxc(w)
 CUT=${CUT:-1}                        # 1: as the inputs; norimw: no RIM-W; 0: no truncation, no RIM (new screening)
 BROAD=${BROAD:-}                     # eV: broadening of the two spectra (empty: as the inputs)
 NSTEPS=${NSTEPS:-}                   # energy steps of the two spectra (empty: as the inputs)
@@ -109,8 +120,8 @@ NOMPI=""; yambo -h 2>&1 | grep -q nompi && NOMPI=-nompi
 
 case $STAGE in res|cpl|all|scan) ;; *) echo "!!! STAGE=$STAGE: use res, cpl, all or scan"; exit 1;; esac
 case $SCAN_MODE in res|cpl) ;; *) echo "!!! SCAN_MODE=$SCAN_MODE: use res or cpl"; exit 1;; esac
-case $METHOD in c|b|a|e) ;; *) echo "!!! METHOD=$METHOD: use c, b, a or e"; exit 1;; esac
-[ $METHOD = e ] && [ $STAGE != res ] && { echo "!!! METHOD=e runs its own chain: leave STAGE=res"; exit 1; }
+case $METHOD in c|b|a|e|m) ;; *) echo "!!! METHOD=$METHOD: use c, b, a, e or m"; exit 1;; esac
+{ [ $METHOD = e ] || [ $METHOD = m ]; } && [ $STAGE != res ] && { echo "!!! METHOD=$METHOD runs its own chain: leave STAGE=res"; exit 1; }
 case $QP in 0|1) ;; *) echo "!!! QP=$QP: use 1 (as the inputs) or 0 (DFT energies)"; exit 1;; esac
 case $CUT in 1|0|norimw) ;; *) echo "!!! CUT=$CUT: use 1, norimw or 0"; exit 1;; esac
 [ -z "$BROAD" ] || [[ $BROAD =~ ^[0-9]*\.?[0-9]+$ ]] || { echo "!!! BROAD=$BROAD: a broadening in eV, e.g. 0.05"; exit 1; }
@@ -178,8 +189,11 @@ grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/
   [ -f $YSRC/src/bse/K_Chi_cross_pairs.F ] || { echo "!!! $YSRC lacks BSEChiOut= \"nqsg-res\" (METHOD=b): git pull there"; exit 1; }; }
 [ $METHOD = a ] && { grep -q "TDDFT_Chi_elementwise_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null ||
   { echo "!!! $YSRC lacks BSEChiOut= \"nqsa-res\" (METHOD=a): git pull there"; exit 1; }; }
+[ $METHOD = m ] && { grep -q "TDDFT_Chi_mdr_response" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null ||
+  { echo "!!! $YSRC lacks BSEChiOut= \"mdr\" (METHOD=m): git pull there"; exit 1; }; }
 for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F src/bse/K_solvers.F \
-         src/bse/K_driver_init.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F); do
+         src/bse/K_driver_init.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F) \
+         $([ $METHOD = m ] && echo src/bse/K_Chi_dynamic.F); do
   [ "$(which yambo)" -nt $YSRC/$f ] || { echo "!!! $(which yambo) is older than $YSRC/$f: make yambo"; exit 1; }
 done
 python3 -c "import numpy" 2>/dev/null || { echo "!!! python3 lacks numpy (spectrum comparison)"; exit 1; }
@@ -204,11 +218,19 @@ NT=$(( NKBZ * NV * NC ))   # resonant transitions of the window (upper bound)
 [ $METHOD = e ] && [ $((2 * NT)) -gt 6000 ] && { echo "!!! METHOD=e: the Casida matrix dump has (2 x $NT)^2"\
   "lines and ktt_casida.py a dense $((2 * NT)) x $((2 * NT)) eigenproblem: use fewer bands (2 N_t <= 6000)"; exit 1; }
 [ $METHOD = e ] && { T=${CHI_TOOLS:-$YSRC/sbin/chi_tools}; [ -f $T/ktt_casida.py ] || { echo "!!! $T/ktt_casida.py not found"; exit 1; }; }
+# METHOD=m: memory of BSEChiDyn, about three (2 N_t)^2 complex(8) matrices per OpenMP thread
+if [ $METHOD = m ]; then
+  need=$(awk -v n=$((2 * NT)) -v t=$OMP_NUM_THREADS 'BEGIN{printf "%d", 3*16*n*n*t/1048576}')
+  mem=${SLURM_MEM_PER_NODE:-0}
+  [ "$mem" -gt 0 ] && [ "$need" -gt $((mem * 8 / 10)) ] && { echo "!!! METHOD=m: BSEChiDyn with 2 x $NT"\
+    "transitions needs about $((need / 1024)) GB ($OMP_NUM_THREADS threads) > 80% of the job's $((mem / 1024)) GB:"\
+    "fewer threads (--cpus-per-task) or fewer bands"; exit 1; }
+fi
 [ $METHOD = b ] && [ $NV != $NC ] && { echo "!!! METHOD=b inverts the square (v k1) x (c k2) matrix per G:"\
   "as many valence as conduction bands ($NV and $NC in bands $BLO-$BHI; e.g. BANDS=$VB-$((VB + 1)))"; exit 1; }
 # exactness needs NG >= transitions (rows); a scan or FORCE=1 may use fewer
 msg=""
-if [ "$STAGE" != scan ] && [ "$FORCE" != 1 ] && [ $METHOD != e ]; then
+if [ "$STAGE" != scan ] && [ "$FORCE" != 1 ] && [ $METHOD != e ] && [ $METHOD != m ]; then
   [ "$STAGE" = cpl ] || [ "$NG_RES" -ge "$NT" ] || msg="$msg\n!!! NG_RES=$NG_RES < $NT resonant transitions: the kernel cannot be exact (FORCE=1 runs the projection)"
   [ "$STAGE" = res ] || [ "$NG_CPL" -ge $((2 * NT)) ] || msg="$msg\n!!! NG_CPL=$NG_CPL < $((2 * NT)) coupled rows (FORCE=1 runs the projection)"
 fi
@@ -537,6 +559,92 @@ mode_e () {   # METHOD=e: coupled BSE -> E_A; exact kernel exported at E_A; Casi
   } | tee -a $SUM
 }
 
+mode_m () {   # METHOD=m: coupled BSE (shared with e); MDR kernel on its grid; Casida with fxc(w) and fxc(0)
+  local ref=nqe${SUF}${SPS}_ref kx=nqm${SUF}${SPS}_kx cas=nqm${SUF}${SPS}_cas cst=nqm${SUF}${SPS}_cst
+  local lo hi ns dm gap chk g
+  echo "=== METHOD=m: the MDR kernel, fxc(w) and fxc(0), against the coupled BSE ($DESC, $NT transitions) ==="
+  echo "=== m ($(date)): MDR kernel (mdr, in-plane G of kx_bse.in), fxc(w) and fxc(0), $DESC" >> $SUM
+  # 1. the coupled BSE of the kernel's basis (bcp.in), shared with METHOD=e under its lock
+  BSEMOD='"coupling"' NGEXX=""
+  lock $ref ref_build || return 1
+  read lo hi <<< $(awk '/% *BEnRange/{getline; gsub(/\|/," "); print $1, $2; exit}' $P/$ref.in)
+  ns=$(awk -F= '/^ *BEnSteps *=/{print $2+0; exit}' $P/$ref.in)
+  dm=$(awk '/% *BDmRange/{getline; gsub(/\|/," "); print $1; exit}' $P/$ref.in)
+  gap=$(awk '/lowest transition energy of the window/{v=$NF} END{print v}' $P/r-${ref}_* 2>/dev/null)
+  [ -n "$lo" ] && [ -n "$hi" ] && [ -n "$ns" ] && [ -n "$dm" ] && [ -n "$gap" ] || {
+    echo "!!! $ref: cannot read BEnRange, BEnSteps, BDmRange (prod/$ref.in) or the gap (its report)"; return 1; }
+  g=(ROW BEnRange " $lo | $hi | eV" SET BEnSteps "$ns" ROW BDmRange " $dm | $dm | eV")
+  echo "  grid of the BSE: $lo-$hi eV, $ns steps, broadening $dm eV (export and Casida use it)" | tee -a $SUM
+  # 2. the MDR kernel on that grid (z = 0 first, then the grid)
+  if [ -s $P/$kx/ndb.Chi ] && grep -qF " $lo | $hi | eV" $P/$kx.in 2>/dev/null && grep -qF " $dm | $dm | eV" $P/$kx.in &&
+     grep -qE "^ *BEnSteps *= *$ns *$" $P/$kx.in; then echo "  $kx exists: kept"
+  else
+    fresh $kx; fresh $cas; fresh $cst
+    mkin $P/kx_bse.in $P/$kx.in SET BSEChiOut '"mdr"' SET BSEmod '"coupling"' Q1 "${g[@]}" "${COMMON[@]}" || return 1
+    cutchk $P/$kx.in || return 1
+    wscreen || return 1
+    run $kx "$kx,$WJ" "ls $kx/ndb.Chi >/dev/null 2>&1" || return 1
+  fi
+  chk=$(nqs_line $kx 'MDR: P of the exchange-free matrix vs the exact P')
+  echo "  export: P of the exchange-free matrix vs the exact P (must be ~0: the exchange removed is the BSE's) ${chk:--}" |
+    tee -a $SUM
+  # 3. Casida with fxc(w) (BSEChiDyn: the spectrum) and with fxc(0) (static: eigenvalues)
+  if ls $P/o-$cas.*_q1_chidyn_bse >/dev/null 2>&1; then echo "  $cas exists: kept"
+  else
+    fresh $cas
+    mkin $P/cas0.in $P/$cas.in SET BSEmod '"coupling"' Q1 "${g[@]}" DROPF BSEChiDyn ADD BSEChiDyn "${COMMON[@]}" || return 1
+    cutchk $P/$cas.in || return 1
+    run $cas "$cas,$kx,$WJ" "ls o-$cas.*_q1_chidyn_bse >/dev/null 2>&1" || return 1
+  fi
+  if ls $P/o-$cst.*_q1_* >/dev/null 2>&1; then echo "  $cst exists: kept"
+  else
+    fresh $cst
+    mkin $P/cas0.in $P/$cst.in SET BSEmod '"coupling"' Q1 "${g[@]}" DROPF BSEChiDyn "${COMMON[@]}" || return 1
+    cutchk $P/$cst.in || return 1
+    run $cst "$cst,$kx,$WJ" "ls o-$cst.*_q1_* >/dev/null 2>&1" || return 1
+  fi
+  # 4. the spectra: first peak (a local maximum of Im above 2% of the largest), binding, difference
+  python3 - $P $ref $cas $cst $gap <<'PY' | tee -a $SUM
+import glob, sys
+import numpy as np
+p, ref, cas, cst, gap = *sys.argv[1:5], float(sys.argv[5])
+def spec(j, tail):
+    f = sorted(glob.glob(f'{p}/o-{j}.*_q1_{tail}'))
+    return np.loadtxt(f[0], comments='#')[:, :2] if f else None
+def peak(s):
+    w, y = s[:, 0], s[:, 1]
+    for j in range(1, len(w) - 1):
+        if y[j] >= y[j - 1] and y[j] > y[j + 1] and y[j] >= 0.02 * y.max():
+            return w[j], y[j]
+    return None, None
+b = spec(ref, 'diago_bse')
+eb, hb = peak(b)
+print(f'  gap (lowest transition of the window) {gap:.4f} eV; first peak: BSE {eb:.4f} eV, binding {gap - eb:.4f} eV')
+for lab, s in [('MDR fxc(w), BSEChiDyn', spec(cas, 'chidyn_bse')), ('MDR fxc(0), static', spec(cst, 'diago_bse'))]:
+    if s is None:
+        print(f'  {lab}: no spectrum'); continue
+    if s.shape != b.shape or np.max(abs(s[:, 0] - b[:, 0])) > 1e-4:
+        print(f'  {lab}: grid differs from the BSE ({s.shape} vs {b.shape})'); continue
+    e, h = peak(s)
+    dev = abs(s[:, 1] - b[:, 1]).max() / abs(b[:, 1]).max()
+    neg = s[:, 1].min() / s[:, 1].max()
+    if e is None:
+        print(f'  {lab}: no peak; max |Im - BSE| / max |Im BSE| = {dev:.2e}'); continue
+    print(f'  {lab}: first peak {e:.4f} eV (height {h / hb:.3f} of the BSE one), binding {gap - e:.4f} eV ='
+          f' {100 * (gap - e) / (gap - eb):.0f}% of the BSE; max |Im - BSE| / max |Im BSE| = {dev:.2e};'
+          f' min/max Im {neg:.2e}{"  (negative absorption)" if neg < -1e-3 else ""}')
+PY
+  echo "  lowest excitations [eV]: BSE $(low $ref) | MDR fxc(0), static Casida $(low $cst)" | tee -a $SUM
+  { echo "  spectra: prod/o-$ref.*_q1_diago_bse, prod/o-$cas.*_q1_chidyn_bse, prod/o-$cst.*_q1_diago_bse"
+    echo "  timing (from the [Time-Profile] of each report):"
+    tline "BSE (coupled, kernel's basis): $ref" "$(tsec $ref)"
+    tline "MDR: export $kx" "$(tsec $kx)"
+    tline "MDR: Casida fxc(w) $cas" "$(tsec $cas)"
+    tline "MDR: Casida fxc(0) $cst" "$(tsec $cst)"
+    tline "MDR: export + Casida fxc(w)" "$(tsec $kx)" "$(tsec $cas)"
+  } | tee -a $SUM
+}
+
 scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs basis
   local ng out=$SCANT
   mvars $SCAN_MODE
@@ -563,6 +671,7 @@ scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs
 echo "=== job ${SLURM_JOB_ID:-local} ($(date)): $(basename $TOP), STAGE=$STAGE, $DESC" >> $SUM
 echo "=== nqs_exact: $(basename $TOP), STAGE=$STAGE, FORCE=$FORCE, $DESC, 1 task x $OMP_NUM_THREADS threads ($(date +%H:%M)) ==="
 [ $METHOD = e ] && { mode_e; exit $?; }
+[ $METHOD = m ] && { mode_m; exit $?; }
 case $STAGE in
   res)  mode res; exit $? ;;
   cpl)  mode cpl; exit $? ;;

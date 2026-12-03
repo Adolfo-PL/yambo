@@ -1256,7 +1256,16 @@ the Casida run of `cas0.in` with `BSEChiDyn` on the same grid dumps its matrix a
 (`BSEChiKoutW`) and `ktt_casida.py` diagonalizes it; the summary gives the frozen kernel's lowest
 bright state and binding, and the time of each step. E_A is taken from the BSE: from scratch it
 needs a scan of the frozen frequency (`exact_kernel.sh STAGE=wscan`). Limited to 2 N_t <= 6000 by
-the text dump and the dense eigenproblem. Tests: `tests/chi_dynamic`,
+the text dump and the dense eigenproblem. `METHOD=m` compares the MDR kernel (`BSEChiOut= "mdr"`,
+section above) against the same coupled BSE (`nqe<s>_ref`, shared with `METHOD=e` under its lock):
+`nqm<s>_kx` exports it from `kx_bse.in` on the BSE's spectrum grid (`BEnRange`, `BEnSteps`,
+`BDmRange` of the BSE, since fxc is not interpolated in frequency), `nqm<s>_cas` is the Casida of
+`cas0.in` with `BSEChiDyn` (fxc(w) at every frequency: a spectrum, no eigenvalues) and `nqm<s>_cst`
+the static Casida with fxc(0). The summary gives the first peak of each spectrum (a local maximum of
+Im above 2% of the largest), the binding (gap - peak) as a fraction of the BSE one, the largest
+difference from the BSE spectrum, the most negative Im (the spurious negative absorption MDR report
+for a first-order diagonal), and the time of each step. The job stops before running if
+`BSEChiDyn`'s three (2 N_t)^2 complex(8) matrices per thread exceed 80% of its memory. Tests: `tests/chi_dynamic`,
 `nqsg_checks`. Not run on a material yet.
 
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more
