@@ -45,8 +45,10 @@
 # (v k1, c k2) pairs (the UCF slides read literally): resonant only, needs as many valence as
 # conduction bands, never exact, so its Casida always runs (as FORCE=1); a, BSEChiOut= "nqsa-res",
 # the inverse element by element (1/Phi; what b gives when the cross-k pairs vanish), resonant
-# only, Casida always run. The BSE reference is shared by the three methods: a lock (flock on
-# prod/<ref>.lock) lets one job build it while another job waits for it.
+# only, Casida always run. The BSE reference is shared by the three methods: a lock (a directory,
+# prod/<ref>.lockd, made with mkdir) lets one job build it while another job waits for it. Not
+# flock: on the cluster's shared filesystem flock is per node, so jobs on two nodes both took it.
+# A lock left by a job that ended without removing it is removed once squeue no longer lists that job.
 # METHOD=e: the exact kernel (BSEChiOut= "exc", f = chi0^-1 - P^-1 on the in-plane G of kx_bse.in)
 # frozen at the A exciton, for the cost/accuracy comparison: (1) nqe<s>_ref, the coupled BSE of
 # bcp.in in the kernel's own basis (the BSE this kernel reproduces) -> E_A, its lowest bright
@@ -137,12 +139,35 @@ TOP=$PWD; P=$TOP/prod
 SUMF=$P/nqs_exact_summary.txt        # the summary; this job's block is collected in SUM, appended at exit
 SCANF=$P/nqs_scan.txt
 SUM=$(mktemp $P/.nqs_sum.XXXXXX) && SCANT=$(mktemp $P/.nqs_scan.XXXXXX) || { echo "!!! cannot write in prod/"; exit 1; }
-flush () {   # this job's blocks, each appended in one piece under a lock
-  [ -s $SUM ] && { flock 7; cat $SUM >> $SUMF; } 7>$SUMF.lock
-  [ -s $SCANT ] && { flock 7; cat $SCANT >> $SCANF; } 7>$SCANF.lock
+HELD=""                              # the locks this job holds, removed at exit
+lock () {    # lock NAME CMD...: run CMD holding prod/NAME.lockd (mkdir is atomic across nodes)
+  local n=$1 d=$P/$1.lockd who now rc; shift
+  until mkdir $d 2>/dev/null; do
+    who=$(cat $d/owner 2>/dev/null)    # "<job id> <host> <pid>" of the holder
+    if [ -n "$who" ] && [ "${who%% *}" != local ] && squeue -h -u $USER >/dev/null 2>&1 &&
+       [ -z "$(squeue -h -o %i -j ${who%% *} 2>/dev/null)" ]; then
+      now=$(cat $d/owner 2>/dev/null)
+      [ "$now" = "$who" ] && { echo "  $n: lock of ended job ${who%% *} removed"; rm -rf $d; }
+      continue
+    fi
+    sleep 20
+  done
+  echo "${SLURM_JOB_ID:-local} $(hostname) $$" > $d/owner
+  HELD="$HELD $d"
+  "$@"; rc=$?
+  rm -rf $d; HELD=${HELD/ $d/}
+  return $rc
+}
+appendto () { cat $1 >> $2; }
+flush () {   # this job's blocks, each appended in one piece under a lock; the locks still held
+  [ -n "$HELD" ] && rm -rf $HELD
+  HELD=""
+  [ -s $SUM ] && lock nqs_summary appendto $SUM $SUMF
+  [ -s $SCANT ] && lock nqs_scan appendto $SCANT $SCANF
   rm -f $SUM $SCANT
 }
 trap flush EXIT
+trap 'exit 143' TERM INT             # scancel or the time limit: run flush (the EXIT trap) too
 
 # --- the fork: the NQS kernel, and a binary built after it ---
 grep -q "l_tda" $YSRC/src/bse/K_Chi_export.F 2>/dev/null || {
@@ -153,7 +178,6 @@ grep -q "TDDFT_Chi_static_nq_kernel" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/
   [ -f $YSRC/src/bse/K_Chi_cross_pairs.F ] || { echo "!!! $YSRC lacks BSEChiOut= \"nqsg-res\" (METHOD=b): git pull there"; exit 1; }; }
 [ $METHOD = a ] && { grep -q "TDDFT_Chi_elementwise_inverse" $YSRC/src/tddft/TDDFT_Chi_dynamic.F 2>/dev/null ||
   { echo "!!! $YSRC lacks BSEChiOut= \"nqsa-res\" (METHOD=a): git pull there"; exit 1; }; }
-command -v flock >/dev/null || { echo "!!! flock not found (the lock of the shared BSE reference)"; exit 1; }
 for f in src/bse/K_Chi_export.F src/tddft/TDDFT_Chi_dynamic.F src/bse/K_kernel.F src/bse/K_solvers.F \
          src/bse/K_driver_init.F $([ $METHOD = b ] && echo src/bse/K_Chi_cross_pairs.F); do
   [ "$(which yambo)" -nt $YSRC/$f ] || { echo "!!! $(which yambo) is older than $YSRC/$f: make yambo"; exit 1; }
@@ -291,8 +315,9 @@ cutchk () {   # input
 # CUT=0: the screening without truncation or RIM, once, shared under a lock
 wscreen () {
   [ $CUT = 0 ] || return 0
-  {
-    flock 8
+  lock w_nc wscreen_build
+}
+wscreen_build () {
     if ls $P/w_nc/ndb.em1s >/dev/null 2>&1; then echo "  w_nc exists: kept"
     else
       fresh w_nc
@@ -300,7 +325,24 @@ wscreen () {
       cutchk $P/w_nc.in || return 1
       run w_nc w_nc "ls w_nc/ndb.em1s >/dev/null 2>&1" || return 1
     fi
-  } 8>$P/w_nc.lock || return 1
+}
+
+# the BSE reference $ref (built once, under its lock; mode and mode_e set BSEMOD and NGEXX, the
+# BSENGexx of the 3D basis or empty for the kernel's own basis)
+ref_build () {
+  if ls $P/o-$ref.*_q1_* >/dev/null 2>&1 && [ -n "$(low $ref)" ]; then echo "  $ref exists: kept"
+  else
+    fresh $ref
+    if [ -n "$NGEXX" ]; then
+      mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$NGEXX RL" "${COMMON[@]}" \
+           "${SPEC[@]}" || return 1
+    else
+      mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" "${COMMON[@]}" "${SPEC[@]}" || return 1
+    fi
+    cutchk $P/$ref.in || return 1
+    wscreen || return 1
+    run $ref "$ref,$WJ" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
+  fi
 }
 
 mvars () {  # res | cpl : TAG (BSE runs), XT (export and Casida), OUT (BSEChiOut), BSEMOD
@@ -391,18 +433,8 @@ mode () {   # res | cpl : the three runs and the checks; 0 if the Casida spectru
          "not expected to match the BSE" | tee -a $SUM
   fi
   # 2. the BSE in the 3D basis, shared by the methods: one job builds it, another waits (lock)
-  {
-    flock 9
-    if ls $P/o-$ref.*_q1_* >/dev/null 2>&1 && [ -n "$(low $ref)" ]; then echo "  $ref exists: kept"
-    else
-      fresh $ref
-      mkin $P/bcp.in $P/$ref.in SET BSEmod "$BSEMOD" DEL BSEGinplane SET BSENGexx "$ng RL" "${COMMON[@]}" \
-           "${SPEC[@]}" || return 1
-      cutchk $P/$ref.in || return 1
-      wscreen || return 1
-      run $ref "$ref,$WJ" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
-    fi
-  } 9>$P/$ref.lock || return 1
+  NGEXX=$ng
+  lock $ref ref_build || return 1
   # 3. the static Casida with it
   [ $REDO = 1 ] && fresh $cas
   if ls $P/o-$cas.*_q1_* >/dev/null 2>&1; then echo "  $cas exists: kept"
@@ -456,17 +488,8 @@ mode_e () {   # METHOD=e: coupled BSE -> E_A; exact kernel exported at E_A; Casi
   echo "=== METHOD=e: the exact kernel (exc) frozen at the A exciton ($DESC, $NT transitions, coupled) ==="
   echo "=== e ($(date)): exact kernel (exc, in-plane G of kx_bse.in) frozen at E_A, $DESC" >> $SUM
   # 1. the coupled BSE of the kernel's basis (bcp.in), shared under a lock -> E_A
-  {
-    flock 9
-    if ls $P/o-$ref.*_q1_* >/dev/null 2>&1 && [ -n "$(low $ref)" ]; then echo "  $ref exists: kept"
-    else
-      fresh $ref
-      mkin $P/bcp.in $P/$ref.in SET BSEmod '"coupling"' "${COMMON[@]}" "${SPEC[@]}" || return 1
-      cutchk $P/$ref.in || return 1
-      wscreen || return 1
-      run $ref "$ref,$WJ" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
-    fi
-  } 9>$P/$ref.lock || return 1
+  BSEMOD='"coupling"' NGEXX=""
+  lock $ref ref_build || return 1
   ea=$(awk '/lowest bright excitation \(strength/{v=$NF} END{print v}' $P/r-${ref}_* 2>/dev/null)
   [ -n "$ea" ] || { echo "!!! $ref: no lowest bright excitation in its report"; return 1; }
   w2=$(awk -v e=$ea 'BEGIN{printf "%.6f", e + 0.001}')
