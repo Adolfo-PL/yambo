@@ -1249,7 +1249,14 @@ interacts with its periodic images, so the results depend on the vacuum of the c
 job names, `_br0p05_n1500`; the export is unchanged). Each job writes its summary block at once,
 with the wall time and CPU hours of each run from the `[Time-Profile]` line of its report (CPU
 hours = wall x 48 cores per node x nodes) and of the two chains: BSE = the BSE run; Nanoquanta =
-export + Casida (with `CUT=0` also the screening `w_nc`, which both chains need). Tests: `tests/chi_dynamic`,
+export + Casida (with `CUT=0` also the screening `w_nc`, which both chains need). `METHOD=e` adds the exact kernel
+for comparison: the coupled BSE of `bcp.in` in the kernel's own basis (the BSE it reproduces) gives
+E_A, its lowest bright exciton; `exc` is exported from `kx_bse.in` at E_A and E_A + 1 meV only;
+the Casida run of `cas0.in` with `BSEChiDyn` on the same grid dumps its matrix at E_A
+(`BSEChiKoutW`) and `ktt_casida.py` diagonalizes it; the summary gives the frozen kernel's lowest
+bright state and binding, and the time of each step. E_A is taken from the BSE: from scratch it
+needs a scan of the frozen frequency (`exact_kernel.sh STAGE=wscan`). Limited to 2 N_t <= 6000 by
+the text dump and the dense eigenproblem. Tests: `tests/chi_dynamic`,
 `nqsg_checks`. Not run on a material yet.
 
 Checks (`tests/chi_dynamic`, `nqs_checks`, derived and explicit anti-resonant rows): with more

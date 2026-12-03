@@ -47,6 +47,15 @@
 # the inverse element by element (1/Phi; what b gives when the cross-k pairs vanish), resonant
 # only, Casida always run. The BSE reference is shared by the three methods: a lock (flock on
 # prod/<ref>.lock) lets one job build it while another job waits for it.
+# METHOD=e: the exact kernel (BSEChiOut= "exc", f = chi0^-1 - P^-1 on the in-plane G of kx_bse.in)
+# frozen at the A exciton, for the cost/accuracy comparison: (1) nqe<s>_ref, the coupled BSE of
+# bcp.in in the kernel's own basis (the BSE this kernel reproduces) -> E_A, its lowest bright
+# exciton; (2) nqe<s>_kx, the export of kx_bse.in at the frequencies E_A, E_A + 1 meV only;
+# (3) nqe<s>_cas, the Casida run of cas0.in with BSEChiDyn on the same grid, dumping its matrix at
+# E_A (BSEChiKoutW); (4) ktt_casida.py diagonalizes it (eps2 up to a constant: relative units).
+# E_A is taken from the BSE: finding it from scratch needs a scan of the frozen frequency
+# (exact_kernel.sh STAGE=wscan), several exports. Coupled (the exact kernel needs it); the dump is
+# text of (2 N_t)^2 lines, so N_t is limited (2 N_t <= 6000).
 # CUT (Coulomb truncation): 1, as the inputs (slab cutoff, RIM, RIM-W); norimw, the slab cutoff and
 # RIM of the bare Coulomb but no RIM-W (W at q -> 0 as Yambo's default); 0, no truncation and no
 # RIM at all: the screening is recomputed without them in prod/w_nc (from prod/w.in, once, under a
@@ -78,7 +87,8 @@ TOL=${TOL:-1e-4}                     # max relative difference of the Casida and
 YSRC=${YSRC:-$HOME/yambo-cpu}        # the fork's source
 BANDS=${BANDS:-}                     # e.g. 13-14: BSEBands of the three runs (empty: as in the inputs)
 QP=${QP:-1}                          # 0: DFT energies (drop KfnQPdb/KfnQP_E from the inputs)
-METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse; a: 1/Phi (b, a: resonant)
+METHOD=${METHOD:-c}                  # c: inverse in (transition, G); b: per-G inverse; a: 1/Phi (b, a: resonant);
+                                     # e: the exact kernel frozen at the A exciton
 CUT=${CUT:-1}                        # 1: as the inputs; norimw: no RIM-W; 0: no truncation, no RIM (new screening)
 BROAD=${BROAD:-}                     # eV: broadening of the two spectra (empty: as the inputs)
 NSTEPS=${NSTEPS:-}                   # energy steps of the two spectra (empty: as the inputs)
@@ -97,7 +107,8 @@ NOMPI=""; yambo -h 2>&1 | grep -q nompi && NOMPI=-nompi
 
 case $STAGE in res|cpl|all|scan) ;; *) echo "!!! STAGE=$STAGE: use res, cpl, all or scan"; exit 1;; esac
 case $SCAN_MODE in res|cpl) ;; *) echo "!!! SCAN_MODE=$SCAN_MODE: use res or cpl"; exit 1;; esac
-case $METHOD in c|b|a) ;; *) echo "!!! METHOD=$METHOD: use c, b or a"; exit 1;; esac
+case $METHOD in c|b|a|e) ;; *) echo "!!! METHOD=$METHOD: use c, b, a or e"; exit 1;; esac
+[ $METHOD = e ] && [ $STAGE != res ] && { echo "!!! METHOD=e runs its own chain: leave STAGE=res"; exit 1; }
 case $QP in 0|1) ;; *) echo "!!! QP=$QP: use 1 (as the inputs) or 0 (DFT energies)"; exit 1;; esac
 case $CUT in 1|0|norimw) ;; *) echo "!!! CUT=$CUT: use 1, norimw or 0"; exit 1;; esac
 [ -z "$BROAD" ] || [[ $BROAD =~ ^[0-9]*\.?[0-9]+$ ]] || { echo "!!! BROAD=$BROAD: a broadening in eV, e.g. 0.05"; exit 1; }
@@ -108,7 +119,7 @@ SPS=""                               # spectrum options: in the names of the BSE
 SPEC=()
 [ -n "$BROAD" ] && SPEC+=(ROW BDmRange " $BROAD | $BROAD | eV")
 [ -n "$NSTEPS" ] && SPEC+=(SET BEnSteps "$NSTEPS")
-if [ $METHOD != c ]; then   # the per-G and element-wise inverses are resonant-only (TDA) kernels
+if [ $METHOD = b ] || [ $METHOD = a ]; then   # the per-G and element-wise inverses: resonant only (TDA)
   { [ $STAGE = cpl ] || [ $STAGE = all ] || { [ $STAGE = scan ] && [ $SCAN_MODE = cpl ]; }; } &&
     { echo "!!! METHOD=$METHOD is resonant only: STAGE=res or scan with SCAN_MODE=res"; exit 1; }
   FORCE=1
@@ -166,11 +177,14 @@ read BLO BHI <<< $(awk '/% *BSEBands/{getline; gsub(/\|/," "); print $1, $2; exi
 [ "$BLO" -le "$VB" ] && [ "$BHI" -gt "$VB" ] || { echo "!!! bands $BLO-$BHI do not contain the VB ($VB) and a CB"; exit 1; }
 NV=$(( VB - BLO + 1 )); NC=$(( BHI - VB ))
 NT=$(( NKBZ * NV * NC ))   # resonant transitions of the window (upper bound)
+[ $METHOD = e ] && [ $((2 * NT)) -gt 6000 ] && { echo "!!! METHOD=e: the Casida matrix dump has (2 x $NT)^2"\
+  "lines and ktt_casida.py a dense $((2 * NT)) x $((2 * NT)) eigenproblem: use fewer bands (2 N_t <= 6000)"; exit 1; }
+[ $METHOD = e ] && { T=${CHI_TOOLS:-$YSRC/sbin/chi_tools}; [ -f $T/ktt_casida.py ] || { echo "!!! $T/ktt_casida.py not found"; exit 1; }; }
 [ $METHOD = b ] && [ $NV != $NC ] && { echo "!!! METHOD=b inverts the square (v k1) x (c k2) matrix per G:"\
   "as many valence as conduction bands ($NV and $NC in bands $BLO-$BHI; e.g. BANDS=$VB-$((VB + 1)))"; exit 1; }
 # exactness needs NG >= transitions (rows); a scan or FORCE=1 may use fewer
 msg=""
-if [ "$STAGE" != scan ] && [ "$FORCE" != 1 ]; then
+if [ "$STAGE" != scan ] && [ "$FORCE" != 1 ] && [ $METHOD != e ]; then
   [ "$STAGE" = cpl ] || [ "$NG_RES" -ge "$NT" ] || msg="$msg\n!!! NG_RES=$NG_RES < $NT resonant transitions: the kernel cannot be exact (FORCE=1 runs the projection)"
   [ "$STAGE" = res ] || [ "$NG_CPL" -ge $((2 * NT)) ] || msg="$msg\n!!! NG_CPL=$NG_CPL < $((2 * NT)) coupled rows (FORCE=1 runs the projection)"
 fi
@@ -189,7 +203,7 @@ for ng in $NGS; do msg="$msg$(m=$(memchk $ng); [ -n "$m" ] && echo "\n$m")"; don
 [ -z "$msg" ] || { echo -e "${msg#\\n}"; exit 1; }
 
 # --- an input from an exact_kernel.sh one; every edited line must occur exactly once (DROP: at most) ---
-mkin () {   # src dst edits... : "SET key value", "DEL key", "DROP key", "DROPF flag", "ROW block row", "Q1"
+mkin () {   # src dst edits... : "SET key value", "DEL key", "DROP key", "DROPF flag", "ROW block row", "ADD line", "Q1"
   python3 - "$@" <<'PY'
 import re, sys
 src, dst, edits = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -222,6 +236,8 @@ while i < len(edits):
             sys.exit(f'!!! {src}: {len(hit)} lines {k}')
         for j in hit:
             del lines[j]
+    elif e == 'ADD':    # a line appended at the end
+        lines.append(edits[i + 1]); i += 2
     elif e == 'ROW':    # the row of a % block, e.g. ROW BSEBands " 13 | 14 |"
         k, v = edits[i + 1], edits[i + 2]; i += 3
         lines[find(rf'^\s*%\s*{re.escape(k)}\b') + 1] = v
@@ -435,6 +451,69 @@ PY
   return $ok
 }
 
+mode_e () {   # METHOD=e: coupled BSE -> E_A; exact kernel exported at E_A; Casida matrix there; ktt_casida.py
+  local ref=nqe${SUF}${SPS}_ref kx=nqe${SUF}_kx cas=nqe${SUF}_cas ea w2 gap dm wf t0 kt kl
+  echo "=== METHOD=e: the exact kernel (exc) frozen at the A exciton ($DESC, $NT transitions, coupled) ==="
+  echo "=== e ($(date)): exact kernel (exc, in-plane G of kx_bse.in) frozen at E_A, $DESC" >> $SUM
+  # 1. the coupled BSE of the kernel's basis (bcp.in), shared under a lock -> E_A
+  {
+    flock 9
+    if ls $P/o-$ref.*_q1_* >/dev/null 2>&1 && [ -n "$(low $ref)" ]; then echo "  $ref exists: kept"
+    else
+      fresh $ref
+      mkin $P/bcp.in $P/$ref.in SET BSEmod '"coupling"' "${COMMON[@]}" "${SPEC[@]}" || return 1
+      cutchk $P/$ref.in || return 1
+      wscreen || return 1
+      run $ref "$ref,$WJ" "ls o-$ref.*_q1_* >/dev/null 2>&1" || return 1
+    fi
+  } 9>$P/$ref.lock || return 1
+  ea=$(awk '/lowest bright excitation \(strength/{v=$NF} END{print v}' $P/r-${ref}_* 2>/dev/null)
+  [ -n "$ea" ] || { echo "!!! $ref: no lowest bright excitation in its report"; return 1; }
+  w2=$(awk -v e=$ea 'BEGIN{printf "%.6f", e + 0.001}')
+  dm=$(awk '/% *BDmRange/{getline; gsub(/\|/," "); print $1; exit}' $P/kx_bse.in)
+  echo "  E_A = $ea eV (lowest bright exciton of the coupled BSE $ref): kernel frozen there" | tee -a $SUM
+  # 2. the exact kernel at E_A (and z = 0, always the first frequency of ndb.Chi)
+  if [ -s $P/$kx/ndb.Chi ] && grep -q " $ea | $w2 | eV" $P/$kx.in 2>/dev/null; then echo "  $kx exists: kept"
+  else
+    fresh $kx; fresh $cas
+    mkin $P/kx_bse.in $P/$kx.in SET BSEChiOut '"exc"' SET BSEmod '"coupling"' Q1 ROW BEnRange " $ea | $w2 | eV" SET BEnSteps 2 \
+         "${COMMON[@]}" || return 1
+    cutchk $P/$kx.in || return 1
+    wscreen || return 1
+    run $kx "$kx,$WJ" "ls $kx/ndb.Chi >/dev/null 2>&1" || return 1
+  fi
+  # 3. the Casida matrix with the kernel at E_A (BSEChiDyn on the export's grid, dumped there)
+  if ls $P/o-$cas.Ktt_q1_w[0-9]* >/dev/null 2>&1; then echo "  $cas exists: kept"
+  else
+    fresh $cas
+    mkin $P/cas0.in $P/$cas.in SET BSEmod '"coupling"' Q1 ROW BEnRange " $ea | $w2 | eV" SET BEnSteps 2 ROW BDmRange " $dm | $dm | eV" \
+         DROPF BSEChiDyn ADD BSEChiDyn ADD "% BSEChiKoutW" ADD " $(awk -v e=$ea 'BEGIN{printf "%.6f | %.6f", e - 0.0005, e + 0.0005}') | eV" \
+         ADD "%" "${COMMON[@]}" || return 1
+    cutchk $P/$cas.in || return 1
+    run $cas "$cas,$kx,$WJ" "ls o-$cas.Ktt_q1_w[0-9]* >/dev/null 2>&1" || return 1
+  fi
+  # 4. its eigenvalues
+  wf=$(ls $P/o-$cas.Ktt_q1_w[0-9]* | head -1)
+  t0=$SECONDS
+  ( cd $P && python3 $T/ktt_casida.py o-$cas.Ktt_q1_transitions $(basename $wf) --spectrum nqe${SUF}${SPS}_eps2.dat \
+      --eta ${BROAD:-0.05} > nqe${SUF}${SPS}_ktt.log 2>&1 ) || { tail -5 $P/nqe${SUF}${SPS}_ktt.log; return 1; }
+  kt=$((SECONDS - t0))
+  kl=$(grep -m1 "lowest bright:" $P/nqe${SUF}${SPS}_ktt.log)
+  gap=$(awk '/lowest transition energy of the window/{v=$NF} END{print v}' $P/r-${ref}_* 2>/dev/null)
+  { echo "  BSE (coupled, kernel's basis): lowest excitations $(low $ref) eV; lowest bright $ea eV;"\
+         "binding $(awk -v g=$gap -v e=$ea 'BEGIN{if (g!="") printf "%.6f", g-e}') eV"
+    echo "  frozen exact kernel at E_A (ktt_casida.py):${kl#*:}"
+    echo "  spectrum (eps2 up to a constant): prod/nqe${SUF}${SPS}_eps2.dat"
+    echo "  timing (from the [Time-Profile] of each report; ktt_casida.py: wall of this job):"
+    tline "BSE (coupled, kernel's basis): $ref" "$(tsec $ref)"
+    tline "exact kernel: export $kx" "$(tsec $kx)"
+    tline "exact kernel: Casida matrix $cas" "$(tsec $cas)"
+    tline "exact kernel: diagonalization (ktt_casida)" "$kt"
+    tline "exact kernel: export + Casida + diag" "$(tsec $kx)" "$(tsec $cas)" "$kt"
+    echo "  (E_A was taken from the BSE above; from scratch it needs a scan of the frozen frequency)"
+  } | tee -a $SUM
+}
+
 scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs basis
   local ng out=$SCANT
   mvars $SCAN_MODE
@@ -460,6 +539,7 @@ scan () {   # the exports of SCAN_MODE for each NG of SCAN: rank and residual vs
 
 echo "=== job ${SLURM_JOB_ID:-local} ($(date)): $(basename $TOP), STAGE=$STAGE, $DESC" >> $SUM
 echo "=== nqs_exact: $(basename $TOP), STAGE=$STAGE, FORCE=$FORCE, $DESC, 1 task x $OMP_NUM_THREADS threads ($(date +%H:%M)) ==="
+[ $METHOD = e ] && { mode_e; exit $?; }
 case $STAGE in
   res)  mode res; exit $? ;;
   cpl)  mode cpl; exit $? ;;
