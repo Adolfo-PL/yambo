@@ -87,6 +87,10 @@ the state it is asked for, known to a few meV.
 without a window transition skip their collisions. Any run that builds the kernel uses it (BSE, `BSEChiOut`
 exports). A kernel database written with another `BSEWWind` is reused as it is: use a new job name.
 
+Not for doped runs yet: the window starts at the lowest transition, which with a partly filled band
+is a transition inside that band, not the interband gap. Before doped use it should start at the
+lowest transition from a full band (as the `[BSE] interband gap` report line does); untested with doping.
+
 Checks on the test system (D = 0.75 eV, 38 window transitions):
 
 - W of the dump against the `cross` model built from the full W: 3e-9 (bands 13-14), 8e-9 (13-15) of the
