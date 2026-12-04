@@ -48,22 +48,36 @@ def reference(D):
     return E, A, f, f[i0]
 
 
+def window_W(D, dw, rest):
+    """W of a window model. rest: 'bare' (W_SS only), 'diag' (+ W_tt of the rest, MDR-like),
+    'cross' (+ W between the window and the rest: only W inside the rest, off the diagonal, is dropped)."""
+    S = D.E < D.gap + dw
+    if rest == 'cross':
+        Wm = D.W.copy()
+        R = np.flatnonzero(~S)
+        Wm[np.ix_(R, R)] = np.diag(D.W[R, R])
+    else:
+        Wm = np.zeros_like(D.W)
+        Wm[np.ix_(S, S)] = D.W[np.ix_(S, S)]
+        if rest == 'diag':
+            R = np.flatnonzero(~S)
+            Wm[R, R] = D.W[R, R]
+    kept = S.mean() ** 2 if rest != 'cross' else 1 - (1 - S.mean()) ** 2
+    return S, Wm, kept
+
+
 def window(D, f_ref):
     print('\n== window: W kept for E_t < gap + D only')
-    for shift in (False, True):
-        print('  rest: ' + ('own W_tt in the energy (MDR-like)' if shift else 'independent (bare E_t)'))
-        for dw in (0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 1e9):
-            S = D.E < D.gap + dw
+    for rest, lab in (('bare', 'independent (bare E_t)'), ('diag', 'own W_tt in the energy (MDR-like)'),
+                      ('cross', 'own W_tt, and W between the window and the rest')):
+        print('  rest: ' + lab)
+        for dw in (0.1, 0.2, 0.5, 0.75, 1.0, 1.5, 2.0, 1e9):
+            S, Wm, kept = window_W(D, dw, rest)
             if S.all() and dw < 1e8:
                 continue
-            Wm = np.zeros_like(D.W)
-            Wm[np.ix_(S, S)] = D.W[np.ix_(S, S)]
-            if shift:
-                R = np.flatnonzero(~S)
-                Wm[R, R] = D.W[R, R]
             E, A, f = states(np.diag(D.E) + D.X + Wm, D.dip, D.s)
             lab = 'all' if dw > 1e8 else f'D={dw:.2f}'
-            report(f'{lab}: N_S={S.sum()} ({S.mean():.0%}, W el. {S.mean()**2:.1%})', E, f, D.gap, f_ref)
+            report(f'{lab}: N_S={S.sum()} ({S.mean():.0%}, W el. {kept:.1%})', E, f, D.gap, f_ref)
 
 
 def static(D, Eb, Ab, fb, f_ref):
@@ -116,8 +130,9 @@ def swin(D, Eb, fb, f_ref):
         report('    Casida on S only', E, fo, D.gap, f_ref)
 
 
-def poles(D):
-    print(f'\n== poles: exact kernel on {NGP} in-plane G as static background + poles (linear eigenproblem)')
+def poles(D, Wk=None, tag='', brief=False):
+    print(f'\n== poles{tag}: exact kernel on {NGP} in-plane G as static background + poles (linear eigenproblem)')
+    Wk = D.W if Wk is None else Wk
     G = np.flatnonzero(abs(D.g[:, 2]) < 1e-5)[:NGP]
     if G[0] != 0:
         raise ValueError('G=0 is not the first G of the dump')
@@ -131,7 +146,7 @@ def poles(D):
     f_ref = fr[i0]
     report('BSE with the exchange on these G', Er, fr, D.gap, f_ref)
     # proper response P(w) = c sum_l a_l a_l^H / (w - e_l), bubble chi0(w) = c sum_t b_t b_t^H / (w - E_t)
-    ew, Aw = np.linalg.eigh(np.diag(D.E) + D.W)
+    ew, Aw = np.linalg.eigh(np.diag(D.E) + Wk)
     a = Bd @ Aw                                              # (g, l)
     c = D.c * 27.211386                                      # so that energies are in eV
 
@@ -178,7 +193,12 @@ def poles(D):
     print(f'  zeros of P (kernel poles) below gap+0.3: {len(wb)}, below the gap: {below.sum()}; '
           f'coupling |C|^2 of the lowest six [eV^2]: ' + ' '.join(f'{wb[i]:.3f}:{wt[i]:.1e}' for i in range(min(6, len(wb)))))
     e1 = Er[i0]
-    for w0, wl in ((e1, 'w0=E_1s'), (0.5 * (e1 + D.gap), 'w0=(E_1s+gap)/2'), (D.gap - 0.1, 'w0=gap-0.1')):
+    if Wk is not D.W:                                         # the model's own lowest bright state
+        Em, Am, fm = states(np.diag(D.E) + X + Wk, D.dip, D.s)
+        e1 = Em[np.flatnonzero(fm > 0.01 * fm.max())[0]]
+        report('model BSE (same exchange)', Em, fm, D.gap, f_ref)
+    w0s = ((e1, 'w0=E_1s'), (0.5 * (e1 + D.gap), 'w0=(E_1s+gap)/2'), (D.gap - 0.1, 'w0=gap-0.1'))
+    for w0, wl in w0s[:1] if brief else w0s:
         f0 = fker(w0)
         if abs(f0 - f0.conj().T).max() > 1e-6 * abs(f0).max():
             raise ValueError('f(w0) is not Hermitian')
@@ -200,7 +220,7 @@ def poles(D):
             s = np.concatenate([D.s, np.ones(npole)])
             E, A, f = states(H, dip, s)
             report(f'{wl}, {npole} poles', E, f, D.gap, f_ref)
-            if npole not in (2, 4):
+            if npole not in (2, 4) or brief:
                 continue
             # background linear in w between w0 and w1: Kbg(w) = Kbg + (w - w0) K1, a Hermitian
             # generalized eigenproblem (H - w0 K1) A = w (1 - K1) A on the transition rows
@@ -236,5 +256,10 @@ if __name__ == '__main__':
         static(D, Eb, Ab, fb, f_ref)
     if 'swin' in what:
         swin(D, Eb, fb, f_ref)
+    if 'wpoles' in what:
+        for rest in ('bare', 'cross'):
+            for dw in (0.75, 1.0):
+                S, Wm, kept = window_W(D, dw, rest)
+                poles(D, Wm, f' of the window model D={dw}, rest {rest} (N_S={S.sum()}, W el. {kept:.1%})', brief=True)
     if 'poles' in what:
         poles(D)
