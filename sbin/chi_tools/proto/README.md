@@ -87,6 +87,22 @@ the state it is asked for, known to a few meV.
 without a window transition skip their collisions. Any run that builds the kernel uses it (BSE, `BSEChiOut`
 exports). A kernel database written with another `BSEWWind` is reused as it is: use a new job name.
 
+Cluster job: `sbin/chi_tools/jobs/wwind.sh` reruns the reference BSE of `exact_kernel.sh` (prod/bse_ref.in)
+with `BSEWWind` for each window in WINDOWS and writes prod/wwind.dat. Local test of it (mock production
+directory on the test system: TDA, bands 13-15, 21 in-plane G of exchange, 2 MPI tasks x 2 threads):
+
+| window | A shift | 2nd bright shift | A peak height | 2nd peak height | CORR Osc. + kernel sum |
+| --- | --- | --- | --- | --- | --- |
+| full | 0 | 0 | 1 | 1 | 16.7 s + 1.6 s |
+| 0.5 eV | +13.5 meV | +9.7 meV | 0.70 | 0.61 | 3.4 s + 0.2 s |
+| 0.75 eV | +5.8 meV | +3.7 meV | 0.80 | 0.68 | 5.1 s + 0.3 s |
+| 1.0 eV | +3.0 meV | +1.8 meV | 0.87 | 0.79 | 8.3 s + 0.5 s |
+
+(peak heights of the broadened spectrum, 0.05 eV, against the full BSE). MPI and serial runs of the same
+window agree to 2e-6 (spectrum). The strength converges more slowly with the window here than in the
+Python tests above (7 G of exchange): the window has to be checked on each production setup. Here the
+wall time (about 1 min) is set by RIM-W, which the window does not change.
+
 Not for doped runs yet: the window starts at the lowest transition, which with a partly filled band
 is a transition inside that band, not the interband gap. Before doped use it should start at the
 lowest transition from a full band (as the `[BSE] interband gap` report line does); untested with doping.
