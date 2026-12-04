@@ -92,6 +92,30 @@ def static(D, Eb, Ab, fb, f_ref):
             report(f'{wl} p={p}: rank {r}, wres {res:.2f}', E, f, D.gap, f_ref)
 
 
+def swin(D, Eb, fb, f_ref):
+    print('\n== swin: static two-point kernel fitted on a window S only, f = (v_S^+)^H W_SS v_S^+ / c, used on all transitions')
+    B = D.v * D.s[None, :]
+    vb, cb = D.table[:, 1], D.table[:, 2]
+    sets = [('S = top valence, lowest conduction', (vb == vb.max()) & (cb == cb.min()))]
+    sets += [(f'S = E_t < gap + {dw}', D.E < D.gap + dw) for dw in (0.5, 0.75, 0.85, 1.0, 2.0)]
+    for lab, S in sets:
+        if S.all():
+            continue
+        U, sv, Vh = np.linalg.svd(B[:, S], full_matrices=False)
+        r = int((sv > SV_TOL * sv[0]).sum())
+        Bp = (Vh[:r].conj().T / sv[:r][None, :]) @ U[:, :r].conj().T          # pseudo-inverse (t_S, G)
+        f = Bp.conj().T @ D.W[np.ix_(S, S)] @ Bp                              # c f, on G
+        Kf = B.conj().T @ f @ B
+        res = np.linalg.norm(Kf[np.ix_(S, S)] - D.W[np.ix_(S, S)]) / np.linalg.norm(D.W[np.ix_(S, S)])
+        out = np.linalg.norm(Kf[np.ix_(~S, ~S)]) / np.linalg.norm(D.W[np.ix_(~S, ~S)])
+        E, A, fo = states(np.diag(D.E) + D.X + Kf, D.dip, D.s)
+        print(f'  {lab}: N_S {S.sum()}, rank {r}, residual in S {res:.2f}, |Kf|/|W| outside S {out:.2f}')
+        report('    all transitions', E, fo, D.gap, f_ref)
+        Sx = np.ix_(S, S)
+        E, A, fo = states((np.diag(D.E) + D.X + Kf)[Sx], D.dip[S], D.s[S])
+        report('    Casida on S only', E, fo, D.gap, f_ref)
+
+
 def poles(D):
     print(f'\n== poles: exact kernel on {NGP} in-plane G as static background + poles (linear eigenproblem)')
     G = np.flatnonzero(abs(D.g[:, 2]) < 1e-5)[:NGP]
@@ -154,16 +178,16 @@ def poles(D):
     print(f'  zeros of P (kernel poles) below gap+0.3: {len(wb)}, below the gap: {below.sum()}; '
           f'coupling |C|^2 of the lowest six [eV^2]: ' + ' '.join(f'{wb[i]:.3f}:{wt[i]:.1e}' for i in range(min(6, len(wb)))))
     e1 = Er[i0]
-    for w0, wl in ((e1, 'w0=E_1s'), (e1 - 0.2, 'w0=E_1s-0.2')):
+    for w0, wl in ((e1, 'w0=E_1s'), (0.5 * (e1 + D.gap), 'w0=(E_1s+gap)/2'), (D.gap - 0.1, 'w0=gap-0.1')):
         f0 = fker(w0)
         if abs(f0 - f0.conj().T).max() > 1e-6 * abs(f0).max():
             raise ValueError('f(w0) is not Hermitian')
         K0 = c * Bd.conj().T @ f0 @ Bd                        # full kernel at w0
         order = np.argsort(-wt * below)                       # strongest poles below the gap first
-        for npole in (0, 1, 2, 4, 8, int(below.sum())):
-            if npole > below.sum():
+        for npole in (0, 1, 2, 4, 8, int(below.sum()), len(wb)):
+            if npole > below.sum() and npole != len(wb):
                 continue
-            keep = np.sort(order[:npole])
+            keep = np.sort(order[:npole]) if npole <= below.sum() else np.arange(len(wb))
             Ck, wk = C[:, keep], wb[keep]
             Kbg = K0 - (Ck / (w0 - wk)[None, :]) @ Ck.conj().T
             n = D.n
@@ -176,6 +200,28 @@ def poles(D):
             s = np.concatenate([D.s, np.ones(npole)])
             E, A, f = states(H, dip, s)
             report(f'{wl}, {npole} poles', E, f, D.gap, f_ref)
+            if npole not in (2, 4):
+                continue
+            # background linear in w between w0 and w1: Kbg(w) = Kbg + (w - w0) K1, a Hermitian
+            # generalized eigenproblem (H - w0 K1) A = w (1 - K1) A on the transition rows
+            for w1, l1 in ((w0 + 0.3, '+0.3'), (D.gap - 0.05, 'gap-0.05')):
+                f1 = fker(w1)
+                K1 = (c * Bd.conj().T @ f1 @ Bd - (Ck / (w1 - wk)[None, :]) @ Ck.conj().T - Kbg) / (w1 - w0)
+                K1 = 0.5 * (K1 + K1.conj().T)
+                M = np.eye(n + npole, dtype=complex)
+                M[:n, :n] -= K1
+                Hl = H.copy()
+                Hl[:n, :n] -= w0 * K1
+                mm = np.linalg.eigvalsh(M)
+                if mm.min() <= 0:
+                    print(f'  {wl}, {npole} poles, linear to {l1}: metric not positive ({mm.min():.2e})')
+                    continue
+                L = np.linalg.cholesky(M)
+                Li = np.linalg.inv(L)
+                E, Y = np.linalg.eigh(Li @ Hl @ Li.conj().T)
+                A = Li.conj().T @ Y
+                f = abs((np.conj(dip) * s) @ A) ** 2
+                report(f'{wl}, {npole} poles, linear to {l1}', E, f, D.gap, f_ref)
 
 
 if __name__ == '__main__':
@@ -188,5 +234,7 @@ if __name__ == '__main__':
         window(D, f_ref)
     if 'static' in what:
         static(D, Eb, Ab, fb, f_ref)
+    if 'swin' in what:
+        swin(D, Eb, fb, f_ref)
     if 'poles' in what:
         poles(D)
