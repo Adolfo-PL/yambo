@@ -72,7 +72,7 @@ the pole form has the 1s energy exact (strength 106%) and the second peak 5.4 me
 What failed:
 
 - `static` with weights: no stable setting. 5v+5c on 12x12 (3600 transitions; BSE binding 0.627 eV):
-  p = 0 keeps 0.252 eV, mild weights 0.40-0.43 eV, stronger ones overbind (1.19 eV and far worse).
+  p = 0 keeps 0.252 eV, mild weights 0.30-0.43 eV, stronger ones overbind (0.99, 1.19 eV and far worse).
   The pair functions span 16-22% of the 1s exciton there.
 - `swin` used outside its window: |Kf| outside S is 1e4 to 1e7 times |W| and the spectrum collapses.
   Inside a window small enough for full rank (38 transitions, residual 0.00) it reproduces the `bare`
