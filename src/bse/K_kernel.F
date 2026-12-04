@@ -31,7 +31,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
 &                        BS_res_K_exchange,BS_Block_size,BS_n_g_W,&
 &                        O_ng,BS_n_g_exch,BS_n_g_fxc,BS_identifier,BS_LiveTiming_steps,&
 &                        BS_K_dim,BS_K_is_ALDA,BS_K_is_Chi,BS_K_Chi_dynamic,BS_K_Chi_out,BS_K_coupling,BS_cpl_K_exchange,&
-&                        BS_G_inplane,&
+&                        BS_G_inplane,BS_W_window,BS_E_min,&
 &                        BS_K_anti_resonant,&
 &                        BS_cpl_K_corr,K_EXCH_collision,K_CORR_collision,&
 &                        WF_phase,n_BS_blks,BS_blk,BS_T_grp,&
@@ -106,6 +106,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  complex(SP),   external :: TDDFT_ALDA_eh_space_G_kernel
  complex(SP),   external :: K_exchange_kernel_resonant,K_exchange_kernel_coupling
  !
+ logical    :: l_W_blk,l_W_el
  logical    :: l_bs_exch,l_bs_corr,l_bs_exch_wf_in_loop,l_bs_tddft_wf_in_loop,l_matrix_init,&
  &             l_load_kernel,l_write_kernel,l_skip_phases,l_std_alg,l_dir_alg,l_tddft_gsum,l_tddft_rsum
  !
@@ -258,6 +259,13 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  !
  io_X_err=0
  if (l_bs_corr) call K_screened_interaction(X,Xw,q,io_X_err)
+ if (l_bs_corr.and.BS_W_window>0._SP) then
+   if (BS_K_cutoff>0._SP) call error('[BSK] BSEWWind and BSKCut cannot be used together')
+   call msg('r','[BSE] BSEWWind: W inside the window, between it and the rest, and on the diagonal. '//&
+&               'Lowest transition, top of the window [eV]',(/BS_E_min,BS_E_min+BS_W_window/)*HA2EV)
+   call warning('[BSK] BSEWWind: a window model of W, not the full BSE kernel. A kernel database written '//&
+&               'with another BSEWWind is reused as it is: use a new job name')
+ endif
  !
  if (io_X_err<0) then
    call deliver_IO_error_message(io_X_err,'PP/Em1s')
@@ -753,7 +761,15 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    !
    ! Correlation oscillators
    !----------------------
-   if(iHxc==3) then
+   ! BSEWWind: a block with no transition of the window needs W only on the matrix diagonal
+   ! (same group, not a coupling block), or not at all: then its collisions are not computed
+   l_W_blk=.TRUE.
+   if(iHxc==3.and.BS_W_window>0._SP) then
+     l_W_blk=any(abs(BS_T_grp(i_Tgrp_k)%E(:,1))<BS_E_min+BS_W_window).or.&
+&            any(abs(BS_T_grp(i_Tgrp_p)%E(:,1))<BS_E_min+BS_W_window).or.&
+&            (i_Tgrp_k==i_Tgrp_p.and.mode_now/="C")
+   endif
+   if(iHxc==3.and.l_W_blk) then
      if (l_std_alg) call K_correlation_collisions_std(iq,i_block,qindx_ID_frag,Xk,q)
      if (l_dir_alg) call K_correlation_collisions_dir(iq,i_block,qindx_ID_frag,Xk,q)
    endif
@@ -772,7 +788,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    !DEV_OMP &       ig_W,iq_W,iq_W_s,iq_W_bz,iq_W_bz_mq,ig_W_mq,iq_W_mq,iq_W_s_mq,H_x,H_c, &
    !DEV_OMP &       i_p_bz_last,i_k_bz_last,i_pmq_bz_last,i_kmq_bz_last, &
    !DEV_OMP &       iq_W_bz_last,ig_W_last,iq_W_bz_mq_last,ig_W_mq_last, &
-   !DEV_OMP &       i_k_bz_mem,i_kmq_bz_mem,qindx_tmp,BS_mat_tmp,tddft_wf,chi_pair,chi_ierr )
+   !DEV_OMP &       i_k_bz_mem,i_kmq_bz_mem,qindx_tmp,BS_mat_tmp,tddft_wf,chi_pair,chi_ierr,l_W_el )
    !
    call OPENMP_update(master_thread)   
    !
@@ -823,7 +839,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
        i_kmq_s =Xk%sstar(i_kmq_bz,2) 
        i_pmq_s =Xk%sstar(i_pmq_bz,2) 
        !
-       if (iHxc==3) then 
+       if (iHxc==3.and.l_W_blk) then 
          i_kmq_t=BS_blk(i_block)%kp_table(1,i_kmq) 
          i_pmq_t=BS_blk(i_block)%kp_table(2,i_pmq) 
        endif 
@@ -920,6 +936,14 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
        H_x=cZERO
        H_c=cZERO
        !
+       ! BSEWWind: W for a transition of the window with any other, and on the diagonal
+       l_W_el=l_W_blk
+       if (iHxc==3.and.BS_W_window>0._SP.and.l_W_blk) then
+         l_W_el=abs(BS_T_grp(i_Tgrp_k)%E(i_Tk,1))<BS_E_min+BS_W_window.or.&
+&               abs(BS_T_grp(i_Tgrp_p)%E(i_Tp,1))<BS_E_min+BS_W_window.or.&
+&               (H_pos(1)==H_pos(2).and.mode_now/="C")
+       endif
+       !
        select case (mode_now)
        !
        case ("R","A","F")
@@ -949,7 +973,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
          endif
          !
          ! Correlations
-         if (iHxc==3) then
+         if (iHxc==3.and.l_W_el) then
            if (l_std_alg)       H_c=K_correlation_kernel_std(i_block,i_p,i_pmq, &
 &                                   i_k_s,i_kp_s,i_c_k,i_c_p,i_kmq_s,i_kp_mq_s,i_v_k,i_v_p,     &
 &                                   i_kmq_t,i_pmq_t,i_k_sp_pol_c,i_p_sp_pol_c,i_k_sp_pol_v,i_p_sp_pol_v,  &
@@ -989,7 +1013,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
          endif
          !
          ! Correlations
-         if (iHxc==3) then
+         if (iHxc==3.and.l_W_el) then
            if (l_std_alg)       H_c=K_correlation_kernel_std(i_block,i_p,i_pmq, &
 &                                 i_k_s,i_kp_s,i_c_k,i_v_p,i_kmq_s,i_kp_mq_s,i_v_k,i_c_p,    &
 &                                 i_kmq_t,i_pmq_t,i_k_sp_pol_c,i_p_sp_pol_v,i_k_sp_pol_v,i_p_sp_pol_c,  &
@@ -1069,7 +1093,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
      call TDDFT_oscillators_free_R(i_Tgrp_p)
    endif
    !
-   if(iHxc==3) call BS_correlation_oscillators_free(i_block,l_std_alg)
+   if(iHxc==3.and.l_W_blk) call BS_correlation_oscillators_free(i_block,l_std_alg)
    !
 100 if(l_write_kernel) then
 #if defined _PAR_IO

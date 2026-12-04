@@ -12,7 +12,7 @@ production chain.
    with the environment variable `YAMBO_CHI_PROTO_DUMP=<file>` set. `K_Chi_export.F` then writes the
    transitions, pair functions, BSE matrix and its W part (16 N_t^2 bytes per matrix: 5v+5c on 24x24 is
    3.3 GB each, do not dump that without the memory for it).
-2. `python3 proto_kernels.py <file> [window] [static] [swin] [poles] [wpoles]`
+2. `python3 proto_kernels.py <file> [window] [static] [swin] [poles] [wpoles] [frozen]`
 
 Each line of the output lists the lowest bright states as `E (gap - E, strength)`, the strength
 relative to the lowest bright state of the reference BSE.
@@ -68,6 +68,38 @@ strengths 1.00 + 6.30; second pair at 1.5267 eV, 0.30 + 1.78):
 Window and poles together (`wpoles`, `cross` model at D = 0.75 eV, 8 extra rows), against the full BSE
 with the same exchange: 1s 4.9 meV and 88%, second peak 8.6 meV and 84%. Against its own window model
 the pole form has the 1s energy exact (strength 106%) and the second peak 5.4 meV off (110%).
+
+One-frequency (frozen) exact kernel (`frozen`): Casida with the static f(w0). At w0 = E_1s the 1s energy
+is exact, but the result moves fast with w0 (strength 2.8 to 3.0 times the BSE's throughout):
+
+| w0 - E_1s | -50 meV | -30 | -10 | 0 | +10 | +30 | +50 meV |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| shift of the lowest bright state | +68.7 meV | +45.9 | +17.4 | 0 | -19.3 | -68.7 | -139.1 meV |
+
+The slope dE/dw0 is about -1.8 at E_1s, which is also what sets the strength, Z = 1/(1 - dE/dw0) = 0.35
+of the frozen kernel's own (2.83 = 1/0.35). A frozen kernel is therefore usable only at the frequency of
+the state it is asked for, known to a few meV.
+
+## In Yambo: `BSEWWind`
+
+`BSEWWind= <D> eV` in a BSE input builds the `cross` window model in `K_kernel.F`: W inside the window
+(transitions within D of the lowest one), between the window and the rest, and on the diagonal; blocks
+without a window transition skip their collisions. Any run that builds the kernel uses it (BSE, `BSEChiOut`
+exports). A kernel database written with another `BSEWWind` is reused as it is: use a new job name.
+
+Checks on the test system (D = 0.75 eV, 38 window transitions):
+
+- W of the dump against the `cross` model built from the full W: 3e-9 (bands 13-14), 8e-9 (13-15) of the
+  largest element; the exchange is unchanged (3e-15).
+- Coupled BSE with `BSEWWind`, `BSEChiOut= "exc"` from it, Casida with `BSEChiDyn`: spectra agree to 2e-5.
+- `tests/chi_dynamic` passes.
+
+Time of the W part, 4 threads (full -> window):
+
+| bands | W blocks computed | collisions | kernel sum |
+| --- | --- | --- | --- |
+| 13-14 (576 transitions) | 1891 -> 351 | 7.9 s -> 1.0 s | 9.5 s -> 1.5 s |
+| 13-15 (1152 transitions) | 1891 -> 351 | 15.3 s -> 1.8 s | 14.1 s -> 2.0 s |
 
 What failed:
 

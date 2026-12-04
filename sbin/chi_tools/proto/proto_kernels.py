@@ -130,7 +130,7 @@ def swin(D, Eb, fb, f_ref):
         report('    Casida on S only', E, fo, D.gap, f_ref)
 
 
-def poles(D, Wk=None, tag='', brief=False):
+def poles(D, Wk=None, tag='', brief=False, frozen=False):
     print(f'\n== poles{tag}: exact kernel on {NGP} in-plane G as static background + poles (linear eigenproblem)')
     Wk = D.W if Wk is None else Wk
     G = np.flatnonzero(abs(D.g[:, 2]) < 1e-5)[:NGP]
@@ -193,6 +193,16 @@ def poles(D, Wk=None, tag='', brief=False):
     print(f'  zeros of P (kernel poles) below gap+0.3: {len(wb)}, below the gap: {below.sum()}; '
           f'coupling |C|^2 of the lowest six [eV^2]: ' + ' '.join(f'{wb[i]:.3f}:{wt[i]:.1e}' for i in range(min(6, len(wb)))))
     e1 = Er[i0]
+    if frozen:
+        # one-frequency (frozen) kernel: Casida with the static f(w0). Its lowest state is exact only at
+        # w0 = E_1s; the slope dE/dw0 there also sets its strength, Z = 1/(1 - dE/dw0)
+        print('  frozen kernel f(w0): lowest bright state [eV] and strength / BSE, against w0 - E_1s [meV]')
+        for dw in (-50, -30, -20, -10, 0, 10, 20, 30, 50):
+            K0 = c * Bd.conj().T @ fker(e1 + 1e-3 * dw) @ Bd
+            E, A, f = states(np.diag(D.E) + X + 0.5 * (K0 + K0.conj().T), D.dip, D.s)
+            j = np.flatnonzero(f > 0.01 * f.max())[:2]
+            print(f'    {dw:+4d}: E = {E[j[0]]:.4f} (shift {1e3 * (E[j[0]] - e1):+7.1f} meV), strength {f[j].sum() / fr[np.flatnonzero(fr > 0.01 * fr.max())[:2]].sum():.2f}')
+        return
     if Wk is not D.W:                                         # the model's own lowest bright state
         Em, Am, fm = states(np.diag(D.E) + X + Wk, D.dip, D.s)
         e1 = Em[np.flatnonzero(fm > 0.01 * fm.max())[0]]
@@ -261,5 +271,7 @@ if __name__ == '__main__':
             for dw in (0.75, 1.0):
                 S, Wm, kept = window_W(D, dw, rest)
                 poles(D, Wm, f' of the window model D={dw}, rest {rest} (N_S={S.sum()}, W el. {kept:.1%})', brief=True)
+    if 'frozen' in what:
+        poles(D, tag=' (frozen)', frozen=True)
     if 'poles' in what:
         poles(D)

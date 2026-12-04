@@ -25,7 +25,7 @@ subroutine K_Transitions_setup(iq,Ken,Xk,Dip,V_bands,C_bands)
  use BS_solvers,   ONLY:BSS_mode,BSS_uses_DbGd
  use BS,           ONLY:T_group,BS_bands,BS_T_grp,BS_nT_grps,BS_n_eh_spaces,&
 &                       BS_Blocks_and_Transitions_alloc,BS_perturbative_SOC,&
-&                       BS_nkFGbz_in_Tgrp
+&                       BS_nkFGbz_in_Tgrp,BS_E_min
  use DIPOLES,      ONLY:DIPOLE_t
  use parallel_m,   ONLY:PAR_IND_WF_b_and_k,PAR_IND_T_ordered,PAR_IND_T_groups,&
 &                       PAR_IND_T_Haydock,PP_indexes_reset
@@ -74,6 +74,8 @@ subroutine K_Transitions_setup(iq,Ken,Xk,Dip,V_bands,C_bands)
  call PP_indexes_reset(PAR_IND_WF_b_and_k)
  YAMBO_ALLOC(PAR_IND_WF_b_and_k%element_2D,(BS_bands(2),Xk%nibz))
  PAR_IND_WF_b_and_k%element_2D=.FALSE.
+ !
+ BS_E_min=huge(1._SP)
  !
  do i_loop=1,n_loops
    !
@@ -130,6 +132,9 @@ subroutine K_Transitions_setup(iq,Ken,Xk,Dip,V_bands,C_bands)
                !
                if (.not.K_Transition_check(Ken,Dip,iq,ik,ikp,ib1,ib2,i_sp_c,i_res_ares,&
 &                                          E_eh,E_eh_SOC_corr,f_eh,f_eh_RES,f_eh_PL)) cycle
+               !
+               ! lowest transition energy (every transition passes here, on every CPU): BSEWWind
+               if (i_res_ares==1) BS_E_min=min(BS_E_min,abs(E_eh))
                !
                i_T_now=i_T_now+1
                i_T_group_now=T_group(i_T_now)
