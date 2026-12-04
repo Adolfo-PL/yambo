@@ -112,7 +112,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  complex(SP), allocatable :: Xpair(:,:,:)
  complex(DP), allocatable :: vpg(:,:)
  integer                  :: na,na_c
- real(DP)                 :: nqsg_rc,nqsg_dev,nqsg_diag,nqsg_nrm
+ real(DP)                 :: nqsg_rc,nqsg_dev,nqsg_diag,nqsg_nrm,rc_g0
  ! per-G diagnostics of "nqsg-res": rcond and max |vp v| of each G, the G sorted by rcond
  real(DP),    allocatable :: rc_g(:),vp_g(:)
  integer                  :: ng_bad(3),i_worst(5),iw5
@@ -419,6 +419,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    ! where the inverse blows up: how many G are ill-conditioned, and the five worst
    ng_bad=(/count(rc_g<1.E-10_DP),count(rc_g<1.E-8_DP),count(rc_g<1.E-6_DP)/)
    call msg('r','[Chi/BSK] NQSG: G with per-G rcond below 1e-10, 1e-8, 1e-6, and all G',(/ng_bad,ns/))
+   ! the loop below overwrites the worst rc_g: keep the one of G = 0
+   rc_g0=rc_g(1)
    do iw5=1,min(5,ns)
      i_worst(iw5)=minloc(rc_g,dim=1)
      call msg('r','[Chi/BSK] NQSG: worst G '//trim(intc(iw5))//': index, G [iku], rcond, max |vp v|',&
@@ -427,7 +429,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
      rc_g(i_worst(iw5))=huge(1._DP)
    enddo
    call msg('r','[Chi/BSK] NQSG: G = 0: rcond, max |vp v|; largest max |vp v| over G',&
-&           (/real(minval(rc_g(1:1)),SP),real(vp_g(1),SP),real(maxval(vp_g),SP)/))
+&           (/real(rc_g0,SP),real(vp_g(1),SP),real(maxval(vp_g),SP)/))
    deallocate(rc_g,vp_g)
    ! no response is inverted in the frequency loop
    nqs_sv=1._DP
@@ -609,7 +611,9 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  head_err=sqrt(sum(abs(hc(:nchk)-lam*rr(:nchk))**2)/max(sum(abs(hc(:nchk))**2),tiny(1._DP)))
  call msg('r','[Chi/BSK] head of the exported response vs the BSE response: residual, |scale/c|, arg(scale)',&
 &         (/real(head_err,SP),real(abs(lam)/Chi_dyn_c,SP),real(atan2(aimag(lam),real(lam)),SP)/))
- if (head_err>1.E-4_DP.or.abs(abs(lam)/Chi_dyn_c-1._DP)>1.E-4_DP) &
+ ! one probe (static kernels): lam fits it exactly, so head_err is 0; check the phase of lam too
+ if (head_err>1.E-4_DP.or.abs(abs(lam)/Chi_dyn_c-1._DP)>1.E-4_DP.or.&
+&    (nchk==1.and.abs(atan2(aimag(lam),real(lam)))>1.E-4_DP)) &
 &  call warning('[Chi/BSK] the exported G=0 response differs from the BSE one: '//&
 &    'vertex or anti-resonant convention mismatch at this q, the kernel is not the BSE one')
  deallocate(F0)
