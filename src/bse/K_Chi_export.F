@@ -563,6 +563,9 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
    endif
  endif
  if (allocated(Ex)) deallocate(Ex,Pv,Qv)
+ ! a static-kernel run skips the BSE solver (K_solvers): without the kernel it has no result
+ if (.not.l_chi_ok.and.l_nqs) call error('[Chi/BSK] BSEChiOut= "'//trim(BS_K_Chi_out)//&
+&  '": static kernel export failed (see the warning above); no ndb.Chi and no BSE spectrum')
  if (.not.l_chi_ok) then
    if (l_mdr.or.l_nq.or.l_nqs) deallocate(Hw,Ed,Wd,Kd)
    if (l_nqs) deallocate(fq,Mq)
