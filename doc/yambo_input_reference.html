@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  License-Identifier: GPL
+  Copyright (C) 2026 Adolfo Partida
+  Authors: Adolfo Partida, with AI assistance (Claude Code)
+-->
+<title>Yambo input reference</title>
+<style>
+body { background-color:#ffffff; font:normal 14px/1.7em arial, helvetica, sans-serif; max-width:920px;
+       margin: 20px auto; padding: 0 16px; color:#222; }
+h1 { font-size:24px; } h2 { font-size:19px; margin-top:2em; } h3 { font-size:16px; }
+pre, tt, code { font-size:13px; font-family: monospace; }
+pre.inp { background:#f6f8fa; border:1px solid #d0d7de; padding:8px 10px; line-height:1.35em; overflow-x:auto; }
+.banner { background: linear-gradient(rgba(0,87,137,1),rgba(0,119,189,1)); color:#ffffee; padding:10px 18px; }
+.banner h1, .banner h2 { margin:6px 0; }
+table.var { width:100%; border:2px solid #b5b500; border-collapse:collapse; margin-bottom:6px; }
+th.vname { text-align:left; width:30%; background:#ffff99; padding:2px 10px; vertical-align:top; }
+td.vtype { background:#ffffc3; padding:2px 6px; vertical-align:top; }
+td.vlab { text-align:right; background:#ffffc3; padding:2px 10px; vertical-align:top; }
+td.vdef { background:#fff3d9; padding:2px 6px; vertical-align:top; }
+td.vdesc { padding:4px 14px 6px 24px; overflow-wrap:anywhere; }
+td.vdesc pre { margin:4px 0; }
+.top { text-align:right; font-size:12px; margin-bottom:8px; }
+.fork { font-size:11px; color:#fff; background:#782167; padding:1px 5px; border-radius:3px; font-weight:normal; }
+table.sheet { border-collapse:collapse; width:100%; font-size:13px; line-height:1.45em; display:block; overflow-x:auto; }
+table.sheet th { background:#005789; color:#fff; padding:4px 6px; text-align:left; }
+table.sheet td { border:1px solid #c8c8c8; padding:4px 6px; vertical-align:top; }
+table.sheet tr:nth-child(even) td { background:#f4f8fb; }
+.toc a { overflow-wrap:anywhere; }
+.note { background:#fff8e6; border-left:4px solid #e0a800; padding:6px 12px; margin:10px 0; }
+</style>
+</head>
+<body>
+<a name="__top__"></a>
+<div class="banner">
+<h1>Input File Description</h1>
+<h2>Program: yambo / ypp &mdash; GW, BSE and TDDFT kernels <span style="font-weight:normal">(Yambo 5.3 with the exact-kernel extensions)</span></h2>
+</div>
+<h3>TABLE OF CONTENTS</h3><div class="toc">
+<p><a href="#intro">INTRODUCTION</a> | <a href="#syntax">INPUT SYNTAX</a> | <a href="#generate">GENERATING INPUTS</a> | <a href="#files">FILES AND JOB STRINGS</a></p>
+<p><a href="#sheet">CHEAT SHEET: CALCULATION TYPES</a></p>
+<p><a href="#sec_runlevels">RUNLEVELS (FLAGS)</a></p><blockquote><a href="#setup">setup</a> | <a href="#rim_cut">rim_cut</a> | <a href="#rim_w">rim_w</a> | <a href="#em1s">em1s</a> | <a href="#em1d">em1d</a> | <a href="#ppa">ppa</a> | <a href="#HF_and_locXC">HF_and_locXC</a> | <a href="#gw0">gw0</a> | <a href="#el_el_corr">el_el_corr</a> | <a href="#dyson">dyson</a> | <a href="#optics">optics</a> | <a href="#bse">bse</a> | <a href="#bss">bss</a> | <a href="#chi">chi</a> | <a href="#tddft">tddft</a> | <a href="#dipoles">dipoles</a></blockquote>
+<p><a href="#sec_general">GENERAL, UNITS AND PARALLELISM</a></p><blockquote><a href="#ElecTemp">ElecTemp</a> | <a href="#FFTGvecs">FFTGvecs</a> | <a href="#X_Threads">X_Threads, DIP_Threads, SE_Threads, K_Threads</a> | <a href="#X_and_IO_CPU">X_and_IO_CPU / X_and_IO_ROLEs</a> | <a href="#DIP_CPU">DIP_CPU / DIP_ROLEs</a> | <a href="#SE_CPU">SE_CPU / SE_ROLEs</a> | <a href="#BS_CPU">BS_CPU / BS_ROLEs</a></blockquote>
+<p><a href="#sec_coulomb">COULOMB CUTOFF AND RANDOM INTEGRATION (RIM)</a></p><blockquote><a href="#CUTGeo">CUTGeo</a> | <a href="#RandQpts">RandQpts</a> | <a href="#RandGvec">RandGvec</a> | <a href="#RandGvecW">RandGvecW</a> | <a href="#rimw_type">rimw_type</a></blockquote>
+<p><a href="#sec_screening">SCREENING AND RESPONSE (X)</a></p><blockquote><a href="#Chimod">Chimod</a> | <a href="#BndsRnXs">BndsRnXs</a> | <a href="#NGsBlkXs">NGsBlkXs</a> | <a href="#LongDrXs">LongDrXs</a> | <a href="#QpntsRXs">QpntsRXs</a> | <a href="#PPAPntXp">PPAPntXp</a> | <a href="#XTermKind">XTermKind</a> | <a href="#EnRngeXd">EnRngeXd / DmRngeXd / ETStpsXd</a> | <a href="#DipBands">DipBands</a></blockquote>
+<p><a href="#sec_gw">GW QUASIPARTICLE ENERGIES</a></p><blockquote><a href="#EXXRLvcs">EXXRLvcs</a> | <a href="#VXCRLvcs">VXCRLvcs</a> | <a href="#GbndRnge">GbndRnge</a> | <a href="#QPkrange">QPkrange</a> | <a href="#DysSolver">DysSolver</a> | <a href="#GTermKind">GTermKind</a> | <a href="#GTermEn">GTermEn</a> | <a href="#GDamping">GDamping</a></blockquote>
+<p><a href="#sec_qpuse">USING QP ENERGIES IN LATER RUNS</a></p><blockquote><a href="#KfnQPdb">KfnQPdb</a> | <a href="#XfnQPdb">XfnQPdb</a> | <a href="#KfnQP_E">KfnQP_E</a></blockquote>
+<p><a href="#sec_bse">BETHE-SALPETER EQUATION (BSE)</a></p><blockquote><a href="#BSEmod">BSEmod</a> | <a href="#BSKmod">BSKmod</a> | <a href="#BSEBands">BSEBands</a> | <a href="#BSENGexx">BSENGexx</a> | <a href="#BSENGBlk">BSENGBlk</a> | <a href="#BSEQptR">BSEQptR</a> | <a href="#Lkind">Lkind</a> | <a href="#BSSmod">BSSmod</a> | <a href="#BEnRange">BEnRange</a> | <a href="#BEnSteps">BEnSteps</a> | <a href="#BDmRange">BDmRange</a> | <a href="#BLongDir">BLongDir</a> | <a href="#BSEprop">BSEprop</a> | <a href="#WRbsWF">WRbsWF</a> | <a href="#BSSNEig">BSSNEig / BSSEnTarget</a> | <a href="#BSHayTrs">BSHayTrs</a> | <a href="#BSEEhEny">BSEEhEny</a></blockquote>
+<p><a href="#sec_tddft">TDDFT KERNELS SHIPPED WITH YAMBO</a></p><blockquote><a href="#FxcGRLc">FxcGRLc</a> | <a href="#LRC_alpha">LRC_alpha</a> | <a href="#LRC_beta">LRC_beta</a> | <a href="#PF_alpha">PF_alpha</a> | <a href="#FxcMode">FxcMode</a></blockquote>
+<p><a href="#sec_kernels">KERNELS FROM THE BSE AND TDDFT-CASIDA (THIS FORK)</a></p><blockquote><a href="#BSEChiOut">BSEChiOut</a> | <a href="#BSENGfxc">BSENGfxc</a> | <a href="#BSEGinplane">BSEGinplane</a> | <a href="#BSEChiSolver">BSEChiSolver</a> | <a href="#BSEChiDyn">BSEChiDyn</a> | <a href="#BSEChiKoutW">BSEChiKoutW / BSEChiKoutB</a> | <a href="#ChiFxc">ChiFxc, ChiGMode, ChiGDb, ChiGAxis</a> | <a href="#ChiRcondMin">ChiRcondMin</a></blockquote>
+<p><a href="#sec_ypp">YPP: EXCITON ANALYSIS</a></p><blockquote><a href="#ypp_excitons">excitons / amplitude</a> | <a href="#ypp_States">States</a> | <a href="#ypp_Weight_treshold">Weight_treshold</a> | <a href="#ypp_Degen_Step">Degen_Step</a> | <a href="#ypp_BSQindex">BSQindex</a> | <a href="#ypp_RandQpts">RandQpts, RandGvec</a></blockquote>
+<p><a href="#workflow">EXAMPLE WORKFLOW: GW &rarr; BSE &rarr; TDDFT KERNEL</a> | <a href="#converge">CONVERGENCE CHECKLIST</a> | <a href="#pitfalls">COMMON ERRORS</a></p></div>
+
+<a name="intro"></a><h2>INTRODUCTION</h2>
+<p>Yambo computes excited-state properties on top of a DFT ground state: quasiparticle energies
+(GW), optical spectra with excitons (Bethe-Salpeter equation, BSE) and TDDFT. This page documents the
+input variables used for those three tasks, in the layout of the Quantum ESPRESSO input
+descriptions, with a cheat sheet of calculation types and a complete example from GW to a TDDFT
+kernel. Variables marked <span class="fork">fork</span> exist only in the extended Yambo 5.3 that exports
+TDDFT kernels from the BSE; everything else is standard Yambo.</p>
+<p>The chain is:</p>
+<pre class="inp">QE scf -> QE nscf (many empty bands) -> p2y (SAVE/) -> yambo setup
+   -> screening + GW (QP energies)      -> static screening W (em1s)
+   -> BSE (excitons, spectrum)          -> kernel export (ndb.Chi) -> TDDFT-Casida with the kernel</pre>
+<p>Every value quoted as an example below comes from monolayer WS2 (no spin-orbit, 24&times;24 k grid);
+treat it as a starting point and converge it for your system.</p>
+
+<a name="syntax"></a><h2>INPUT SYNTAX</h2>
+<pre class="inp">optics                       # runlevel: a bare word switches a calculation on
+bse
+BSKmod= "SEX"                # string
+BSENGexx= 1200 RL            # number + unit (RL = number of G vectors; or Ry, mHa)
+ElecTemp= 0.025852 eV        # energy (eV, Ha, mHa) or temperature (K)
+WRbsWF                       # flag: present = on
+% BSEBands                   # array: between two % lines, values separated by |
+ 13 | 14 |
+%
+% BEnRange
+ 0.0 | 3.0 | eV              # unit after the last value
+%</pre>
+<p>Lines starting with <code>#</code> or <code>!</code> are comments. Unknown or misspelt variables are
+ignored without an error: after a run, check the input echo at the top of the report <code>r-*</code>.</p>
+
+<a name="generate"></a><h2>GENERATING INPUTS</h2>
+<p>Yambo writes a template input with every variable of the chosen calculation and its default; edit
+it, then run. <code>-F</code> names the file; <code>-V</code> adds variables of a verbosity class
+(<code>RL kpt sc qp io gen resp par all</code>).</p>
+<pre class="inp">yambo -F w.in   -d s -r                 # static screening (em1s), with RIM/cutoff
+yambo -F gw.in  -x -p p -g n -r -w      # HF + GW plasmon pole + Newton QP, RIM, RIM-W
+yambo -F bse.in -o b -k sex -y d -r -w  # BSE: kernel SEX, diagonalization, RIM, RIM-W
+yambo -F tdc.in -o c -k alda            # G-space TDDFT (ALDA); -k lrc for the LRC kernel
+yambo -F gw.in  -x -p p -g n -V par     # also print the parallel (CPU/ROLEs) variables
+ypp   -F ypp.in -e a -Q                 # ypp: exciton amplitudes (writes ypp.in and exits)</pre>
+<p>Running <code>yambo -F file.in</code> with an existing file runs it. A template generated this way already
+contains the right runlevels.</p>
+
+<a name="files"></a><h2>FILES AND JOB STRINGS</h2>
+<table class="sheet">
+<tr><th>Item</th><th>Meaning</th></tr>
+<tr><td><code>SAVE/</code></td><td>Wavefunctions and ground-state data from <code>p2y</code> (run p2y inside the QE <code>prefix.save</code> folder; move <code>SAVE</code> to the run folder).</td></tr>
+<tr><td><code>-J job</code></td><td>Job string: databases go to <code>job/</code>, reports and outputs get <code>job</code> in their name.</td></tr>
+<tr><td><code>-J "bse,w"</code></td><td>Write to <code>bse/</code>; read missing databases also from <code>w/</code> (here the screening <code>ndb.em1s</code>).</td></tr>
+<tr><td><code>-O dir</code>, <code>-C dir</code></td><td>Where databases (<code>-O</code>) and reports/outputs (<code>-C</code>) go. <code>-O prod -C .</code>: databases in <code>prod/&lt;job&gt;/</code>, <code>r-*</code> and <code>o-*</code> next to <code>SAVE</code>.</td></tr>
+<tr><td><code>r-&lt;job&gt;_*</code></td><td>Report: input echo, setup, timings, results (QP gaps, BSE <code>[BSE]</code> lines).</td></tr>
+<tr><td><code>o-&lt;job&gt;.*</code></td><td>Outputs: <code>.qp</code> (GW table), <code>.eps_q1_*</code> / <code>.alpha_q1_*</code> (spectra; alpha with a 2D cutoff), <code>.exc_*</code> (ypp).</td></tr>
+<tr><td><code>LOG/l-&lt;job&gt;_CPU_n</code></td><td>Per-task logs of an MPI run; errors appear here as <code>[ERROR]</code>.</td></tr>
+<tr><td><code>ndb.*</code></td><td>Databases: <code>ndb.em1s</code> (static W), <code>ndb.pp</code> (PPA W), <code>ndb.QP</code> (GW energies), <code>ndb.BS_diago_Q1</code> (BSE eigen-solution), <code>ndb.Chi</code> (exported kernel, fork), <code>ndb.RIM</code>, <code>ndb.cutoff</code>.</td></tr>
+</table>
+<p class="note">A job that finds a database of the same name reuses it when the parameters stored in it match the
+input; otherwise it recomputes it or stops. When you change a parameter, use a new job string so that results are never mixed.</p>
+
+
+<a name="sheet"></a><h2>CHEAT SHEET: CALCULATION TYPES</h2>
+<table class="sheet">
+<tr><th>Calculation</th><th>Generate with</th><th>Key variables</th><th>Main output</th></tr>
+<tr><td>Setup</td><td><code>yambo</code> (no options)</td><td>-</td><td><code>r_setup</code></td></tr>
+<tr><td>Static screening (for BSE)</td><td><code>-d s -r</code></td><td>BndsRnXs, NGsBlkXs, LongDrXs, DipBands, CUTGeo, RandQpts, RandGvec</td><td><code>ndb.em1s</code></td></tr>
+<tr><td>GW, plasmon pole</td><td><code>-x -p p -g n -r -w</code></td><td>EXXRLvcs, BndsRnXp, NGsBlkXp, GbndRnge, QPkrange, GTermKind, RandGvecW</td><td><code>o-*.qp</code>, <code>ndb.QP</code></td></tr>
+<tr><td>RPA spectrum (G space)</td><td><code>-o c</code> (Chimod "Hartree")</td><td>BndsRnXd, NGsBlkXd, EnRngeXd, DmRngeXd, ETStpsXd</td><td><code>o-*.eps_q1_*</code> / <code>alpha</code></td></tr>
+<tr><td>TDDFT in G space (ALDA, LRC)</td><td><code>-o c -k alda</code> / <code>-k lrc</code></td><td>as RPA + FxcGRLc, LRC_alpha</td><td><code>o-*.eps_q1_*</code></td></tr>
+<tr><td>BSE, spectrum + excitons</td><td><code>-o b -k sex -y d -r -w</code></td><td>BSEmod, BSEBands, BSENGexx, BSENGBlk, BEnRange, BDmRange, KfnQPdb; <code>-J "bse,w"</code></td><td><code>o-*.alpha_q1_diago_bse</code>, <code>[BSE]</code> lines in r-</td></tr>
+<tr><td>BSE, large system</td><td><code>-y h</code> (Haydock) or <code>-y s</code> (SLEPc)</td><td>BSHayTrs; BSSNEig, BSSEnTarget</td><td>spectrum; lowest states</td></tr>
+<tr><td>TDDFT-ALDA, transition space</td><td><code>-o b -k alda -y d</code></td><td>BSKmod "ALDA", FxcGRLc</td><td>spectrum</td></tr>
+<tr><td>Exciton weights in k space</td><td>BSE + <code>WRbsWF</code>; <code>ypp -e a</code></td><td>States, Weight_treshold, Degen_Step, RandQpts/RandGvec</td><td><code>o-*.exc_qpt1_weights_at_n</code></td></tr>
+<tr><td>Kernel from the BSE <span class="fork">fork</span></td><td>BSE input + <code>BSEChiOut</code></td><td>BSEmod "coupling", BSEChiOut, BSENGexx = BSENGfxc, BSEGinplane</td><td><code>&lt;job&gt;/ndb.Chi</code></td></tr>
+<tr><td>Casida with a kernel <span class="fork">fork</span></td><td>BSE input, <code>BSKmod="CHI"</code></td><td>same bands, G basis, energies as the export; BSEChiDyn for f<sub>xc</sub>(&omega;)</td><td><code>o-*.*_chidyn_bse</code> (dynamic), <code>*_diago_bse</code> (static)</td></tr>
+<tr><td>Kernel to text <span class="fork">fork</span></td><td><code>fxc_export.py &lt;dir&gt;</code></td><td><code>--static</code>, <code>--sym</code>, <code>--inplane</code>, <code>--at</code></td><td><code>.dat</code>, <code>.npz</code></td></tr>
+</table>
+
+<a name="sec_runlevels"></a><h2>RUNLEVELS (FLAGS)</h2>
+<p>A runlevel is a bare word on its own line. It switches a part of the calculation on; its
+variables follow anywhere in the file. Yambo writes the right runlevels when it generates an
+input (<a href="#generate">command-line options</a>), so you rarely type them by hand.</p>
+<a name="setup"></a><table class="var">
+<tr><th class="vname">setup</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">on when yambo runs with no input file</td></tr>
+<tr><td colspan="2" class="vdesc">Initialization: reads <code>SAVE/</code> (from <code>p2y</code>), builds the G-vector shells, k and q grids and symmetries, and writes <code>r_setup</code> (bands, k points, gaps, temperature, lattice). Run <code>yambo</code> once with no options in the folder of a new <code>SAVE</code>. Option <code>-i</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="rim_cut"></a><table class="var">
+<tr><th class="vname">rim_cut</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Coulomb potential: random integration (RIM) of 1/|q+G|&sup2; near q = 0 (<a href="#RandQpts">RandQpts</a>, <a href="#RandGvec">RandGvec</a>) and/or a Coulomb cutoff (<a href="#CUTGeo">CUTGeo</a>). Needed for 2D systems in every step (screening, GW, BSE). Option <code>-r</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="rim_w"></a><table class="var">
+<tr><th class="vname">rim_w</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">RIM-W: the screened interaction W averaged over the small Brillouin zone around each q (<a href="#RandGvecW">RandGvecW</a>). For 2D semiconductors on coarse k grids, where W varies fast near q = 0. Used in GW and BSE runs. Option <code>-w</code>. Not supported together with the multipole (MPA) screening.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="em1s"></a><table class="var">
+<tr><th class="vname">em1s</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Static screening: &epsilon;<sup>-1</sup><sub>GG'</sub>(q, &omega; = 0) in the RPA, written to <code>ndb.em1s</code>. This is the W of the BSE. Variables with suffix <code>Xs</code>. Option <code>-d s</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="em1d"></a><table class="var">
+<tr><th class="vname">em1d</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Dynamical screening &epsilon;<sup>-1</sup>(q, &omega;). With <code>ppa</code> it is evaluated at two frequencies for the plasmon-pole model. Variables with suffix <code>Xp</code> (PPA) or <code>Xx</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ppa"></a><table class="var">
+<tr><th class="vname">ppa</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Plasmon-pole approximation for W in GW (Godby-Needs form, second frequency <a href="#PPAPntXp">PPAPntXp</a>). Set by <code>-p p</code>; written to <code>ndb.pp</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="HF_and_locXC"></a><table class="var">
+<tr><th class="vname">HF_and_locXC</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Exchange self-energy &Sigma;<sub>x</sub> and the matrix elements of V<sub>xc</sub> (<a href="#EXXRLvcs">EXXRLvcs</a>, <a href="#VXCRLvcs">VXCRLvcs</a>). Part of every GW run. Option <code>-x</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="gw0"></a><table class="var">
+<tr><th class="vname">gw0</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">G<sub>0</sub>W<sub>0</sub> correlation self-energy &Sigma;<sub>c</sub>. Option <code>-p p</code> (plasmon pole), <code>-p m</code> (multipole), <code>-p c</code> (COHSEX), <code>-p r</code> (real axis).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="el_el_corr"></a><table class="var">
+<tr><th class="vname">el_el_corr</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Electron-electron correlation part of the self-energy; written with <code>gw0</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="dyson"></a><table class="var">
+<tr><th class="vname">dyson</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Solves the QP equation E = &epsilon;<sub>KS</sub> + &lang;&Sigma;(E) &minus; V<sub>xc</sub>&rang; (<a href="#DysSolver">DysSolver</a>). Option <code>-g n</code> (Newton, first order) or <code>-g s</code> (secant).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="optics"></a><table class="var">
+<tr><th class="vname">optics</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Linear-response optical properties. <code>-o b</code>: transition space (BSE, TDDFT-Casida); <code>-o c</code>: reciprocal space (G-space Dyson equation, RPA/TDDFT).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="bse"></a><table class="var">
+<tr><th class="vname">bse</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Bethe-Salpeter equation in transition space: builds the kernel (<a href="#BSKmod">BSKmod</a>). Set by <code>-o b</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="bss"></a><table class="var">
+<tr><th class="vname">bss</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Solver of the BSE / Casida matrix (<a href="#BSSmod">BSSmod</a>). Option <code>-y d|h|s</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="chi"></a><table class="var">
+<tr><th class="vname">chi</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Dyson equation for &chi; in G space (<a href="#Chimod">Chimod</a>; suffix <code>Xd</code>). Set by <code>-o c</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="tddft"></a><table class="var">
+<tr><th class="vname">tddft</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Use a TDDFT kernel (ALDA, LRC, ...) in <code>chi</code> or in the BSE. Set by <code>-k alda</code>, <code>-k lrc</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="dipoles"></a><table class="var">
+<tr><th class="vname">dipoles</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Optical dipole matrix elements &lang;v|r|c&rang; (written to <code>ndb.dipoles</code>; <a href="#DipBands">DipBands</a>). Option <code>-q</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_general"></a><h2>GENERAL, UNITS AND PARALLELISM</h2>
+<p>Units are written after the value: energies <code>eV</code>, <code>Ha</code>, <code>mHa</code>;
+G-vector cutoffs either as a number of vectors (<code>RL</code>) or as an energy (<code>Ry</code>,
+<code>mHa</code>); temperatures <code>eV</code> or <code>K</code>.</p>
+<a name="ElecTemp"></a><table class="var">
+<tr><th class="vname">ElecTemp</th><td class="vtype">REAL (energy or temperature)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">the value stored in SAVE by p2y</td></tr>
+<tr><td colspan="2" class="vdesc">Electronic temperature of the occupations. Set it explicitly in every run of a chain (e.g. <code>ElecTemp= 0.025852 eV</code>, 300 K): some p2y versions store a much lower value, and runs that exchange databases (screening, BSE, kernels) must use the same occupations.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="FFTGvecs"></a><table class="var">
+<tr><th class="vname">FFTGvecs</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">all G of the wavefunctions</td></tr>
+<tr><td colspan="2" class="vdesc">Plane waves used in the FFTs. Lowering it speeds up everything; converge it like any cutoff.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="X_Threads"></a><table class="var">
+<tr><th class="vname">X_Threads, DIP_Threads, SE_Threads, K_Threads</th><td class="vtype">INTEGER</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 (= OMP_NUM_THREADS)</td></tr>
+<tr><td colspan="2" class="vdesc">OpenMP threads of the screening, dipoles, self-energy and BSE kernel. Set them to the threads per MPI task.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="X_and_IO_CPU"></a><table class="var">
+<tr><th class="vname">X_and_IO_CPU / X_and_IO_ROLEs</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">automatic</td></tr>
+<tr><td colspan="2" class="vdesc">MPI distribution of the screening (also em1s and the PPA). Roles <code>"q g k c v"</code>; the CPU string gives the tasks per role, e.g. <code>X_and_IO_CPU= "1 1 1 24 1"</code> puts 24 tasks on conduction bands. <b>The product must equal the number of MPI tasks, and each role must not exceed its number of elements</b> (c: conduction bands of BndsRnX; k: BZ k points; q: IBZ q points).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="DIP_CPU"></a><table class="var">
+<tr><th class="vname">DIP_CPU / DIP_ROLEs</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">automatic</td></tr>
+<tr><td colspan="2" class="vdesc">Dipoles: roles <code>"k c v"</code> (IBZ k points, conduction and valence bands of DipBands).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="SE_CPU"></a><table class="var">
+<tr><th class="vname">SE_CPU / SE_ROLEs</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">automatic</td></tr>
+<tr><td colspan="2" class="vdesc">Self-energy: roles <code>"q qp b"</code> (q points, QP states, bands). The same string serves the exchange step, where b is the occupied bands (at least the QP bands), and the correlation step (all GbndRnge bands).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BS_CPU"></a><table class="var">
+<tr><th class="vname">BS_CPU / BS_ROLEs</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">automatic</td></tr>
+<tr><td colspan="2" class="vdesc">BSE kernel: roles <code>"k eh t"</code>. k must not exceed the IBZ k points. Several fork features (kernel export, Casida with CHI) need one MPI task with OpenMP threads.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_coulomb"></a><h2>COULOMB CUTOFF AND RANDOM INTEGRATION (RIM)</h2>
+<p>A 2D layer in a periodic supercell interacts with its images through the vacuum. The slab cutoff
+removes that; RIM integrates the singular 1/q&sup2; near q = 0 that a coarse k grid samples badly.
+All runs of one chain must use the same values.</p>
+<a name="CUTGeo"></a><table class="var">
+<tr><th class="vname">CUTGeo</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"none"</td></tr>
+<tr><td colspan="2" class="vdesc">Coulomb cutoff geometry: <code>"slab z"</code> for a layer in the xy plane (vacuum along z); also box, cylinder, sphere, ws. With a slab cutoff the optical output is the 2D polarizability <code>o-*.alpha_*</code> instead of <code>eps</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="RandQpts"></a><table class="var">
+<tr><th class="vname">RandQpts</th><td class="vtype">INTEGER</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 (off)</td></tr>
+<tr><td colspan="2" class="vdesc">Random q points of the RIM integration, e.g. <code>1000000</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="RandGvec"></a><table class="var">
+<tr><th class="vname">RandGvec</th><td class="vtype">INTEGER (RL)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 (off)</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors whose Coulomb term is RIM-integrated, e.g. <code>100 RL</code> (yambo rounds up to a closed shell; the report prints the value used).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="RandGvecW"></a><table class="var">
+<tr><th class="vname">RandGvecW</th><td class="vtype">INTEGER (RL)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 (off)</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors of the RIM-W integration of W (runlevel <code>rim_w</code>), e.g. <code>15 RL</code>. The screening must contain at least these G: a too small <a href="#NGsBlkXs">NGsBlkX</a> stops the run with "G_max ... &gt; ...".</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="rimw_type"></a><table class="var">
+<tr><th class="vname">rimw_type</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">RIM-W model of the q &rarr; 0 limit: <code>"semiconductor"</code>, <code>"metal"</code> or <code>"graphene"</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_screening"></a><h2>SCREENING AND RESPONSE (X)</h2>
+<p>The response variables carry a two-letter suffix for the calculation they belong to:
+<code>Xs</code> static screening (em1s), <code>Xp</code> plasmon-pole screening of GW,
+<code>Xd</code> optics in G space (chi), <code>Xx</code> dynamical screening. The table lists the
+<code>Xs</code> name; the others are the same with their suffix.</p>
+<a name="Chimod"></a><table class="var">
+<tr><th class="vname">Chimod</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set when the input is generated</td></tr>
+<tr><td colspan="2" class="vdesc">Kernel of the response Dyson equation: <code>"IP"</code> (no local fields), <code>"Hartree"</code> (RPA with local fields: the usual choice for screening), <code>"ALDA"</code>, <code>"LRC"</code>, <code>"PF"</code> (TDDFT kernels in G space, <a href="#sec_tddft">TDDFT</a>).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BndsRnXs"></a><table class="var">
+<tr><th class="vname">BndsRnXs</th><td class="vtype">INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% BndsRnXs
+ 1 | 100 |
+%</pre> Bands in the RPA sum. The main convergence parameter of the screening (hundreds of bands for GW; fewer for the BSE screening).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="NGsBlkXs"></a><table class="var">
+<tr><th class="vname">NGsBlkXs</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">1 RL</td></tr>
+<tr><td colspan="2" class="vdesc">Size of the &epsilon;<sup>-1</sup><sub>GG'</sub> matrix (the local fields), e.g. <code>6 Ry</code>. The BSE W block <a href="#BSENGBlk">BSENGBlk</a> and RIM-W <a href="#RandGvecW">RandGvecW</a> cannot exceed it.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="LongDrXs"></a><table class="var">
+<tr><th class="vname">LongDrXs</th><td class="vtype">REAL ARRAY (3)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% LongDrXs
+ 1.0 | 0.0 | 0.0 |
+%</pre> Direction of q &rarr; 0 (cartesian). For a layer use an in-plane direction (GW inputs often use <code>1 | 1 | 0</code>).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="QpntsRXs"></a><table class="var">
+<tr><th class="vname">QpntsRXs</th><td class="vtype">INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">all q</td></tr>
+<tr><td colspan="2" class="vdesc">Range of q points (IBZ indices) to compute.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="PPAPntXp"></a><table class="var">
+<tr><th class="vname">PPAPntXp</th><td class="vtype">REAL (energy)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">27.21138 eV (1 Ha)</td></tr>
+<tr><td colspan="2" class="vdesc">Imaginary frequency of the second point of the plasmon-pole fit.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="XTermKind"></a><table class="var">
+<tr><th class="vname">XTermKind</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"none"</td></tr>
+<tr><td colspan="2" class="vdesc">Terminator for the empty states of the screening sum: <code>"none"</code> or <code>"BG"</code> (Bruneval-Gonze).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="EnRngeXd"></a><table class="var">
+<tr><th class="vname">EnRngeXd / DmRngeXd / ETStpsXd</th><td class="vtype">REAL ARRAY (2) / REAL ARRAY (2) / INTEGER</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Frequency range, broadening range and number of frequencies of an optics run in G space (<code>-o c</code>).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="DipBands"></a><table class="var">
+<tr><th class="vname">DipBands</th><td class="vtype">INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% DipBands
+ 1 | 100 |
+%</pre> Bands of the dipole matrix elements. Keep it identical in the screening and in every BSE run that reads it.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_gw"></a><h2>GW QUASIPARTICLE ENERGIES</h2>
+<p>Runlevels <code>HF_and_locXC gw0 ppa el_el_corr dyson em1d</code> (+ <code>rim_cut rim_w</code> for 2D).
+Output: <code>o-&lt;job&gt;.qp</code> (text table: KS energy, QP energy, Z) and the database
+<code>&lt;job&gt;/ndb.QP</code>, read by later runs through <a href="#KfnQPdb">KfnQPdb</a>.</p>
+<a name="EXXRLvcs"></a><table class="var">
+<tr><th class="vname">EXXRLvcs</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set when the input is generated</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors of the exchange self-energy &Sigma;<sub>x</sub>. Converge it first (tens of Ry).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="VXCRLvcs"></a><table class="var">
+<tr><th class="vname">VXCRLvcs</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set when the input is generated</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors of the V<sub>xc</sub> matrix elements. Usually the same as EXXRLvcs.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="GbndRnge"></a><table class="var">
+<tr><th class="vname">GbndRnge</th><td class="vtype">INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% GbndRnge
+ 1 | 800 |
+%</pre> Bands in the Green's function of &Sigma;<sub>c</sub>. The slowest-converging parameter of GW. A terminator (<a href="#GTermKind">GTermKind</a>) lets you use fewer.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="QPkrange"></a><table class="var">
+<tr><th class="vname">QPkrange</th><td class="vtype">INTEGER ARRAY (4 per line)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">all k, bands around the gap</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>%QPkrange
+ 1| 61| 9| 18|
+%</pre> k-point range (IBZ indices) and band range of the QP corrections. Cover every band and k point a later BSE uses.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="DysSolver"></a><table class="var">
+<tr><th class="vname">DysSolver</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set when the input is generated</td></tr>
+<tr><td colspan="2" class="vdesc"><code>"n"</code> Newton (linearized, with Z factor), <code>"s"</code> secant, <code>"g"</code> full Green's function.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="GTermKind"></a><table class="var">
+<tr><th class="vname">GTermKind</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"none"</td></tr>
+<tr><td colspan="2" class="vdesc">Terminator of the band sum of &Sigma;<sub>c</sub>: <code>"none"</code>, <code>"BG"</code> (Bruneval-Gonze), <code>"BRS"</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="GTermEn"></a><table class="var">
+<tr><th class="vname">GTermEn</th><td class="vtype">REAL (energy)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Energy of the BG terminator.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="GDamping"></a><table class="var">
+<tr><th class="vname">GDamping</th><td class="vtype">REAL (energy)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0.1 eV</td></tr>
+<tr><td colspan="2" class="vdesc">Small imaginary part of the self-energy frequencies.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_qpuse"></a><h2>USING QP ENERGIES IN LATER RUNS</h2>
+<p>Prefix <code>K</code> applies to the BSE (kernel and solver), <code>X</code> to a response/screening run,
+<code>G</code> to a GW run.</p>
+<a name="KfnQPdb"></a><table class="var">
+<tr><th class="vname">KfnQPdb</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">none (KS energies)</td></tr>
+<tr><td colspan="2" class="vdesc">Read QP energies from a GW database: <code>KfnQPdb= "E &lt; prod/gw/ndb.QP"</code> (path from the run directory). States outside the QPkrange of the GW keep their KS energy plus an interpolated correction; check the report.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="XfnQPdb"></a><table class="var">
+<tr><th class="vname">XfnQPdb</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">none</td></tr>
+<tr><td colspan="2" class="vdesc">The same for a screening or G-space optics run.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="KfnQP_E"></a><table class="var">
+<tr><th class="vname">KfnQP_E</th><td class="vtype">REAL ARRAY (3)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 | 1 | 1</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% KfnQP_E
+ 0.90 | 1.00 | 1.00 |
+%</pre> Scissor instead of a database: shift of the conduction bands (eV), stretch of conduction and of valence energies.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_bse"></a><h2>BETHE-SALPETER EQUATION (BSE)</h2>
+<p>Runlevels <code>optics bse bss</code> (+ <code>rim_cut rim_w</code>). The BSE needs a static
+screening <code>ndb.em1s</code>: pass its job with <code>-J "bse,w"</code>. With
+<code>BSSmod="d"</code> the report (<code>r-&lt;job&gt;_*</code>) lists the lowest excitations, their
+strengths, the lowest transition (gap) and the binding energy (lines starting <code>[BSE]</code>, fork).</p>
+<a name="BSEmod"></a><table class="var">
+<tr><th class="vname">BSEmod</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"resonant"</td></tr>
+<tr><td colspan="2" class="vdesc"><code>"resonant"</code>: Tamm-Dancoff approximation (TDA, only excitations); <code>"coupling"</code>: full BSE with the resonant-antiresonant coupling (twice the size); <code>"retarded"</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSKmod"></a><table class="var">
+<tr><th class="vname">BSKmod</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set by -k</td></tr>
+<tr><td colspan="2" class="vdesc">Kernel: <code>"IP"</code> none; <code>"Hartree"</code> exchange only (RPA with local fields); <code>"HF"</code>; <code>"SEX"</code> exchange + screened direct term W: <b>the standard BSE</b>; <code>"ALDA"</code> TDDFT-ALDA in transition space; <code>"CHI"</code> (fork) TDDFT with a kernel read from <code>ndb.Chi</code> (<a href="#sec_kernels">kernel section</a>).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEBands"></a><table class="var">
+<tr><th class="vname">BSEBands</th><td class="vtype">INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% BSEBands
+ 13 | 14 |
+%</pre> Bands of the electron-hole basis (valence and conduction). The matrix size is N<sub>v</sub> &times; N<sub>c</sub> &times; N<sub>k</sub> (twice that with coupling). Do not split a degenerate group of bands (yambo warns "break level degeneracy").</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSENGexx"></a><table class="var">
+<tr><th class="vname">BSENGexx</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set when the input is generated</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors of the exchange (bare Coulomb, local-field) term.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSENGBlk"></a><table class="var">
+<tr><th class="vname">BSENGBlk</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-1 (all G of W)</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors of the screened interaction W in the direct term. At most NGsBlkXs of the screening.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEQptR"></a><table class="var">
+<tr><th class="vname">BSEQptR</th><td class="vtype">INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">1 | 1</td></tr>
+<tr><td colspan="2" class="vdesc">Transferred momenta (q index range). <code>1 | 1</code> = optical limit q &rarr; 0.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="Lkind"></a><table class="var">
+<tr><th class="vname">Lkind</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"bar"</td></tr>
+<tr><td colspan="2" class="vdesc"><code>"bar"</code>: exchange without the long-range G = 0 term (macroscopic response, the usual choice); <code>"full"</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSSmod"></a><table class="var">
+<tr><th class="vname">BSSmod</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">set by -y</td></tr>
+<tr><td colspan="2" class="vdesc"><code>"d"</code> full diagonalization (eigenvalues and eigenvectors; needed for exciton analysis); <code>"h"</code> Haydock (spectrum only, large systems); <code>"s"</code> SLEPc (lowest eigenvalues, if compiled); <code>"i"</code> inversion.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BEnRange"></a><table class="var">
+<tr><th class="vname">BEnRange</th><td class="vtype">REAL ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 | 10 eV</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% BEnRange
+ 0 | 3 | eV
+%</pre> Frequency window of the spectrum.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BEnSteps"></a><table class="var">
+<tr><th class="vname">BEnSteps</th><td class="vtype">INTEGER</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">100</td></tr>
+<tr><td colspan="2" class="vdesc">Number of frequencies in BEnRange.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BDmRange"></a><table class="var">
+<tr><th class="vname">BDmRange</th><td class="vtype">REAL ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0.1 | 0.1 eV</td></tr>
+<tr><td colspan="2" class="vdesc"><pre>% BDmRange
+ 0.05 | 0.05 | eV
+%</pre> Lorentzian broadening at the two ends of the window.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BLongDir"></a><table class="var">
+<tr><th class="vname">BLongDir</th><td class="vtype">REAL ARRAY (3)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">1 | 0 | 0</td></tr>
+<tr><td colspan="2" class="vdesc">Light polarization (cartesian). In-plane for a layer.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEprop"></a><table class="var">
+<tr><th class="vname">BSEprop</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"abs"</td></tr>
+<tr><td colspan="2" class="vdesc">Property: <code>"abs"</code> absorption; also jdos, kerr, dich, ...</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="WRbsWF"></a><table class="var">
+<tr><th class="vname">WRbsWF</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">off</td></tr>
+<tr><td colspan="2" class="vdesc">Write the exciton eigenvectors to <code>ndb.BS_diago_Q1</code> (needs BSSmod="d"). Needed by ypp.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSSNEig"></a><table class="var">
+<tr><th class="vname">BSSNEig / BSSEnTarget</th><td class="vtype">INTEGER / REAL</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">SLEPc: number of eigenvalues and the energy they are searched around.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSHayTrs"></a><table class="var">
+<tr><th class="vname">BSHayTrs</th><td class="vtype">REAL</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-0.02</td></tr>
+<tr><td colspan="2" class="vdesc">Haydock convergence threshold (relative, %).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEEhEny"></a><table class="var">
+<tr><th class="vname">BSEEhEny</th><td class="vtype">REAL ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-1 | -1 (all)</td></tr>
+<tr><td colspan="2" class="vdesc">Keep only transitions with energy in this range.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_tddft"></a><h2>TDDFT KERNELS SHIPPED WITH YAMBO</h2>
+<p>Two places: in G space (<code>-o c -k alda|lrc</code>, Dyson equation for &chi;) or in transition space
+(<code>-o b -k alda</code>, Casida form: <code>BSKmod="ALDA"</code>). Model kernels give spectra cheaply but
+do not reproduce the BSE excitons of a 2D semiconductor.</p>
+<a name="FxcGRLc"></a><table class="var">
+<tr><th class="vname">FxcGRLc</th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">1 RL</td></tr>
+<tr><td colspan="2" class="vdesc">G vectors of the xc kernel.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="LRC_alpha"></a><table class="var">
+<tr><th class="vname">LRC_alpha</th><td class="vtype">REAL</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0</td></tr>
+<tr><td colspan="2" class="vdesc">Long-range kernel f<sub>xc</sub> = &minus;&alpha;/|q+G|&sup2;: the &alpha;.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="LRC_beta"></a><table class="var">
+<tr><th class="vname">LRC_beta</th><td class="vtype">REAL</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0</td></tr>
+<tr><td colspan="2" class="vdesc">Frequency-dependent part of the LRC kernel (&alpha; + &beta;&omega;&sup2;).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="PF_alpha"></a><table class="var">
+<tr><th class="vname">PF_alpha</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"CUR"</td></tr>
+<tr><td colspan="2" class="vdesc">Model of &alpha; for the PF kernels: CUR/EMP/RBO/JGM.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="FxcMode"></a><table class="var">
+<tr><th class="vname">FxcMode</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"G-def"</td></tr>
+<tr><td colspan="2" class="vdesc">How the ALDA kernel is built: "G-XXX" or "R-XXX", XXX = def/full/cut_Gmax/cut_GmGp.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_kernels"></a><h2>KERNELS FROM THE BSE AND TDDFT-CASIDA (THIS FORK)</h2>
+<p>The fork builds a TDDFT kernel f<sub>xc</sub>(G, G', &omega;) from a BSE and solves TDDFT in Casida form
+with it. The kernel is written to <code>ndb.Chi</code> in the job folder of the exporting BSE; a second run
+with <code>BSKmod="CHI"</code> reads it. With the exact kernel the Casida spectrum equals the BSE spectrum by
+construction (a consistency check of export, file and Casida input, not of the BSE physics).</p>
+<p>Basic relations: TDDFT &chi; = &chi;<sub>0</sub> + &chi;<sub>0</sub>(v + f<sub>xc</sub>)&chi;; the exact kernel for a target proper
+response P is f<sub>xc</sub> = &chi;<sub>0</sub><sup>-1</sup> &minus; P<sup>-1</sup>.</p>
+<a name="BSEChiOut"></a><table class="var">
+<tr><th class="vname">BSEChiOut <span class="fork">fork</span></th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"none"</td></tr>
+<tr><td colspan="2" class="vdesc">Kernel to export from this BSE (needs <code>BSKmod="SEX"</code>):<ul><li><code>"exc"</code>: exact, f<sub>xc</sub>(&omega;) = P<sub>ref</sub><sup>-1</sup> &minus; P<sup>-1</sup>, P<sub>ref</sub> the bubble of the BSE transition energies (QP if the BSE uses them). Coupling.</li><li><code>"full"</code>: exact, measured from the KS bubble (the kernel also carries the QP shift). Coupling.</li><li><code>"mdr"</code>: Marini-Del Sole-Rubio approximation (PRL 91, 256402): W to first order in its off-diagonal part, its diagonal moved into the transition energies. Frequency dependent.</li><li><code>"nq"</code>: first order in W (Sottile, Olevano, Reining, PRL 91, 056402).</li><li><code>"nqs"</code>, <code>"nqs-res"</code>: static kernel f = &Phi;<sup>+</sup> W &Phi;<sup>+&dagger;</sup> through the pseudo-inverse of the pair densities &Phi;(transition, G) (Reining et al., PRL 88, 066404). Exact only when rank(&Phi;) equals the number of transitions; otherwise a projection (the report gives rank and residual). "nqs-res" is the TDA version.</li><li><code>"nqsg-res"</code>, <code>"nqsa-res"</code>: diagnostic alternative inverses, not physical kernels.</li></ul></td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSENGfxc"></a><table class="var">
+<tr><th class="vname">BSENGfxc <span class="fork">fork</span></th><td class="vtype">INTEGER (RL, Ry)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">G basis of the exported kernel. Set <code>BSENGfxc</code> = <code>BSENGexx</code> in the export and in the Casida run.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEGinplane"></a><table class="var">
+<tr><th class="vname">BSEGinplane <span class="fork">fork</span></th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">off</td></tr>
+<tr><td colspan="2" class="vdesc">Keep only in-plane G (G<sub>z</sub> = 0) in the exchange and in f<sub>xc</sub>, for layers in the xy plane. The vacuum G<sub>z</sub> vectors otherwise make the basis nearly dependent.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEChiSolver"></a><table class="var">
+<tr><th class="vname">BSEChiSolver <span class="fork">fork</span></th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"solve"</td></tr>
+<tr><td colspan="2" class="vdesc">How the export computes the BSE response: <code>"solve"</code> one linear solve per frequency; <code>"diago"</code> one diagonalization for all frequencies (checked against "solve").</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEChiDyn"></a><table class="var">
+<tr><th class="vname">BSEChiDyn <span class="fork">fork</span></th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">off</td></tr>
+<tr><td colspan="2" class="vdesc">Casida with the frequency-dependent kernel f<sub>xc</sub>(&omega;): one solve per frequency of <code>ndb.Chi</code>. Without it the Casida run uses the static f<sub>xc</sub>(0) and is diagonalized. Requirements: coupling; the frequency grid (BEnRange, BEnSteps, BDmRange) must be that of the export (no interpolation; the error message prints the values); one MPI task. Output <code>o-&lt;job&gt;.*_q1_chidyn_bse</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="BSEChiKoutW"></a><table class="var">
+<tr><th class="vname">BSEChiKoutW / BSEChiKoutB <span class="fork">fork</span></th><td class="vtype">REAL ARRAY (2) / INTEGER ARRAY (2)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-1 | -1 (off) / 0 | 0</td></tr>
+<tr><td colspan="2" class="vdesc">With BSEChiDyn: write the Casida matrix as text at the frequencies in this window (<code>0 | 0</code>: the static one), optionally only one valence | conduction band pair.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ChiFxc"></a><table class="var">
+<tr><th class="vname">ChiFxc, ChiGMode, ChiGDb, ChiGAxis <span class="fork">fork</span></th><td class="vtype">FLAG, STRING, STRING, STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">off, "LEVELS", "", "IMAG"</td></tr>
+<tr><td colspan="2" class="vdesc">Kernel from Green's functions instead of a BSE, in a screening-only run: f<sub>xc</sub> = &chi;<sub>0</sub><sup>-1</sup> &minus; P<sup>-1</sup> with P a QP bubble (<code>ChiGMode= "COHSEX" | "QP" | "DYSON"</code>, database <code>ChiGDb</code>). Such a P has no electron-hole attraction: it opens the gap but binds no exciton.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ChiRcondMin"></a><table class="var">
+<tr><th class="vname">ChiRcondMin <span class="fork">fork</span></th><td class="vtype">REAL</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">1e-12</td></tr>
+<tr><td colspan="2" class="vdesc">Smallest reciprocal condition number accepted when inverting &chi;<sub>0</sub> and P.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="sec_ypp"></a><h2>YPP: EXCITON ANALYSIS</h2>
+<p><code>ypp</code> post-processes yambo databases. For excitons it reads the eigenvectors of a BSE
+run with <code>WRbsWF</code>: <code>ypp -F ypp.in -J bse</code>. Generate a full input with
+<code>ypp -Q -V gen -e a -F ypp.in</code> (amplitudes) or <code>-e w</code> (real-space wavefunction).</p>
+<a name="ypp_excitons"></a><table class="var">
+<tr><th class="vname">excitons / amplitude</th><td class="vtype">FLAG</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">-</td></tr>
+<tr><td colspan="2" class="vdesc">Runlevels of the exciton amplitudes: for each state, the weight |A<sub>vck</sub>|&sup2; and energy of every transition (<code>o-*.exc_qpt1_weights_at_&lt;n&gt;</code>).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ypp_States"></a><table class="var">
+<tr><th class="vname">States</th><td class="vtype">STRING</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">"0 - 0"</td></tr>
+<tr><td colspan="2" class="vdesc">Exciton indices, by energy: <code>"1 - 6"</code>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ypp_Weight_treshold"></a><table class="var">
+<tr><th class="vname">Weight_treshold</th><td class="vtype">REAL</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0.05</td></tr>
+<tr><td colspan="2" class="vdesc">Print transitions above this weight (largest = 1). <code>1.E-7</code> lists almost all.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ypp_Degen_Step"></a><table class="var">
+<tr><th class="vname">Degen_Step</th><td class="vtype">REAL (energy)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0.01 eV</td></tr>
+<tr><td colspan="2" class="vdesc">States closer than this are merged (e.g. K/K' partners).</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ypp_BSQindex"></a><table class="var">
+<tr><th class="vname">BSQindex</th><td class="vtype">INTEGER</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">1</td></tr>
+<tr><td colspan="2" class="vdesc">q index of the BSE states.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+<a name="ypp_RandQpts"></a><table class="var">
+<tr><th class="vname">RandQpts, RandGvec <span class="fork">fork</span></th><td class="vtype">INTEGER, INTEGER (RL)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0</td></tr>
+<tr><td colspan="2" class="vdesc">Must equal the RIM of the BSE run (its report, section ndb.RIM: "Coulombian RL components", "RIM random points"); otherwise ypp refuses the database.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+
+<a name="workflow"></a><h2>EXAMPLE WORKFLOW: GW &rarr; BSE &rarr; TDDFT KERNEL</h2>
+<p>Monolayer WS2 without spin-orbit coupling, 24&times;24&times;1 k grid, 13 occupied bands (valence band
+maximum = band 13). Every run starts in the folder that holds <code>SAVE/</code>; databases go to
+<code>prod/</code> (<code>-O prod</code>), reports and outputs stay next to <code>SAVE</code> (<code>-C .</code>).
+CPU strings are for 24 MPI tasks &times; 2 OpenMP threads; recompute them for your job (product = tasks).</p>
+
+<h3>0. Ground state and conversion</h3>
+<pre class="inp"># QE: scf, then nscf on the BSE k grid with many empty bands (GW needs hundreds)
+#   K_POINTS automatic 24 24 1 0 0 0  ;  nbnd = 880 (GW) or ~120 (BSE only)
+cd ws2.save && p2y && mv SAVE ../run/ && cd ../run
+yambo                      # setup: read r_setup (bands, IBZ k points, direct/indirect gap, Filled Bands)</pre>
+
+<h3>1. GW quasiparticle energies (gw.in)</h3>
+<pre class="inp">HF_and_locXC
+gw0
+ppa
+el_el_corr
+dyson
+em1d
+rim_cut
+rim_w
+ElecTemp= 0.025852 eV
+X_Threads= 2
+SE_Threads= 2
+DIP_Threads= 2
+CUTGeo= "slab z"
+RandQpts= 1000000
+RandGvec= 100 RL
+RandGvecW= 15 RL
+EXXRLvcs= 40 Ry
+VXCRLvcs= 40 Ry
+Chimod= "HARTREE"
+% BndsRnXp
+ 1 | 800 |
+%
+NGsBlkXp= 12 Ry
+% LongDrXp
+ 1.0 | 1.0 | 0.0 |
+%
+PPAPntXp= 27.21138 eV
+% GbndRnge
+ 1 | 800 |
+%
+GTermKind= "BG"
+DysSolver= "n"
+%QPkrange
+ 1| 61| 9| 18|
+%</pre>
+<pre class="inp">srun -n 24 yambo -F gw.in -J gw -O prod -C .      # -> o-gw.qp, prod/gw/ndb.QP</pre>
+<p>Converge in this order: EXXRLvcs (&Sigma;<sub>x</sub>), then NGsBlkXp and BndsRnXp/GbndRnge together, then the k grid.
+Watch the direct gap at K in <code>o-gw.qp</code>.</p>
+
+<h3>2. Static screening for the BSE (w.in)</h3>
+<pre class="inp">em1s
+rim_cut
+ElecTemp= 0.025852 eV
+X_Threads= 2
+DIP_Threads= 2
+DIP_CPU= "1 24 1"
+DIP_ROLEs= "k c v"
+X_and_IO_CPU= "1 1 1 24 1"
+X_and_IO_ROLEs= "q g k c v"
+CUTGeo= "slab z"
+RandQpts= 1000000
+RandGvec= 100 RL
+Chimod= "hartree"
+% DipBands
+ 1 | 100 |
+%
+% BndsRnXs
+ 1 | 100 |
+%
+NGsBlkXs= 6 Ry
+% LongDrXs
+ 1.0 | 0.0 | 0.0 |
+%</pre>
+<pre class="inp">srun -n 24 yambo -F w.in -J w -O prod -C .        # -> prod/w/ndb.em1s</pre>
+
+<h3>3. BSE: excitons and spectrum (bse.in)</h3>
+<pre class="inp">optics
+bse
+bss
+rim_cut
+rim_w
+ElecTemp= 0.025852 eV
+RandGvecW= 15 RL
+BSKmod= "SEX"
+BSEmod= "resonant"          # TDA; "coupling" for the kernel export (step 4)
+BSENGexx= 6 Ry
+BSENGBlk= 3 Ry
+BSSmod= "d"
+K_Threads= 48
+DIP_Threads= 48
+CUTGeo= "slab z"
+RandQpts= 1000000
+RandGvec= 100 RL
+% BSEQptR
+ 1 | 1 |
+%
+% DipBands
+ 1 | 100 |
+%
+% BSEBands
+ 13 | 15 |                   # top valence + 2 conduction: keeps the 14/15 pair at Gamma whole
+%
+% BEnRange
+ 0 | 3.5 | eV
+%
+% BDmRange
+ 0.05 | 0.05 | eV
+%
+BEnSteps= 1500
+% BLongDir
+ 1.0 | 0.0 | 0.0 |
+%
+BSEprop= "abs"
+KfnQPdb= "E < prod/gw/ndb.QP"
+WRbsWF                       # keep the eigenvectors for ypp</pre>
+<pre class="inp">OMP_NUM_THREADS=48 yambo -F bse.in -J "bse,w" -O prod -C .
+grep "\[BSE\]" r-bse_*         # lowest excitations, gap, binding energy</pre>
+<p>Converge BSEBands, BSENGBlk, BSENGexx and the k grid on the binding energy (gap &minus; lowest bright exciton).
+In TDA (<code>"resonant"</code>) the binding energy does not depend on a rigid QP shift, so the convergence can run on
+KS energies.</p>
+
+<h3>4. Export the TDDFT kernel <span class="fork">fork</span> (kx.in)</h3>
+<p>The same BSE with coupling, a common G basis for the exchange and the kernel, and the frequency grid
+the Casida run will use. For spectra use the broadened grid of step 3; for exciton energies from the
+self-consistent condition use undamped frequencies (<code>BDmRange 0 | 0</code>) below the gap.</p>
+<pre class="inp"># bse.in with these changes (and without WRbsWF):
+BSEmod= "coupling"
+BSEChiOut= "exc"
+BSENGexx= 2 Ry
+BSENGfxc= 2 Ry
+BSEGinplane</pre>
+<pre class="inp">OMP_NUM_THREADS=48 yambo -F kx.in -J "kxbse,w" -O prod -C .     # -> prod/kxbse/ndb.Chi
+mkdir -p prod/kx && cp prod/kxbse/ndb.Chi* prod/kx/          # the Casida job reads a copy</pre>
+<p>The report checks the export (<code>[Chi/BSK]</code> lines). The Casida run must not find the BSE kernel
+database of the exporting job, hence the copy into its own folder.</p>
+
+<h3>5. TDDFT-Casida with the kernel <span class="fork">fork</span> (cas.in)</h3>
+<pre class="inp">optics
+bse
+bss
+rim_cut
+ElecTemp= 0.025852 eV
+BSKmod= "CHI"
+BSEmod= "coupling"
+BSENGexx= 2 Ry               # = the export
+BSENGfxc= 2 Ry
+BSEGinplane
+BSEChiDyn                    # fxc(w); remove for the static fxc(0)
+BSSmod= "d"
+K_Threads= 48
+CUTGeo= "slab z"
+RandQpts= 1000000
+RandGvec= 100 RL
+% DipBands
+ 1 | 100 |
+%
+% BSEBands
+ 13 | 15 |
+%
+% BEnRange                   # identical to the export
+ 0 | 3.5 | eV
+%
+% BDmRange
+ 0.05 | 0.05 | eV
+%
+BEnSteps= 1500
+% BLongDir
+ 1.0 | 0.0 | 0.0 |
+%
+BSEprop= "abs"
+KfnQPdb= "E < prod/gw/ndb.QP"  # same energies as the export ("exc")</pre>
+<pre class="inp">OMP_NUM_THREADS=48 yambo -F cas.in -J "cas,kx,w" -O prod -C .
+# compare o-cas.alpha_q1_chidyn_bse with the BSE spectrum of the exporting run</pre>
+<p>The Casida run stops if bands, G basis, occupations, QP energies or Lkind differ from the export. With
+<code>"exc"</code> and BSEChiDyn the spectrum equals the BSE one; the static run shows what a frequency-independent
+kernel keeps.</p>
+
+<h3>6. The kernel as text <span class="fork">fork</span></h3>
+<pre class="inp">python3 sbin/chi_tools/fxc_export.py prod/kx --out fxc --sym          # fxc(G,G',w): .dat and .npz
+python3 sbin/chi_tools/fxc_export.py prod/kx --out fxc0 --static       # w = 0 only</pre>
+
+<h3>7. Exciton weights in k space (ypp.in)</h3>
+<pre class="inp">excitons
+amplitude
+States= "1 - 6"
+Weight_treshold= 1.E-7
+Degen_Step= 0.001 eV
+BSQindex= 1
+RandQpts= 1000000            # = the RIM of the BSE (its report)
+RandGvec= 111 RL</pre>
+<pre class="inp">ypp -F ypp.in -J bse -O prod -C .      # -> o-bse.exc_qpt1_weights_at_n</pre>
+
+
+<a name="converge"></a><h2>CONVERGENCE CHECKLIST</h2>
+<table class="sheet">
+<tr><th>Step</th><th>Parameter</th><th>Watch</th></tr>
+<tr><td>GW</td><td>EXXRLvcs</td><td>&Sigma;<sub>x</sub> of the band edges</td></tr>
+<tr><td>GW</td><td>BndsRnXp + GbndRnge (with a terminator), NGsBlkXp</td><td>direct gap at the band edge</td></tr>
+<tr><td>GW, BSE</td><td>k grid (with RIM-W), vacuum (with the slab cutoff)</td><td>gap; binding energy (extrapolate in 1/N<sub>k</sub>)</td></tr>
+<tr><td>Screening</td><td>BndsRnXs, NGsBlkXs</td><td>binding energy</td></tr>
+<tr><td>BSE</td><td>BSEBands, BSENGBlk, BSENGexx</td><td>binding energy, peak positions</td></tr>
+<tr><td>Kernel export</td><td>BSENGfxc (G basis), frequency grid</td><td>Casida vs BSE spectrum</td></tr>
+</table>
+
+<a name="pitfalls"></a><h2>COMMON ERRORS</h2>
+<table class="sheet">
+<tr><th>Symptom</th><th>Cause and fix</th></tr>
+<tr><td>Run stops at once, no report</td><td>No <code>SAVE</code> in the run directory (yambo reads <code>./SAVE</code>), or a misspelt input path. Yambo also aborts on <code>-F</code> paths longer than about 90 characters.</td></tr>
+<tr><td>MPI error about roles / CPUs</td><td>The product of a <code>*_CPU</code> string must equal the MPI tasks, and no role may exceed its number of elements (e.g. c &le; conduction bands).</td></tr>
+<tr><td>"G_max ... &gt; ..." with RIM-W</td><td>NGsBlkXs (or NGsBlkXp) too small for RandGvecW.</td></tr>
+<tr><td>Job "finished" but no result</td><td>Yambo can exit with status 0 after an <code>[ERROR]</code>: check that the expected <code>o-</code> file or <code>ndb</code> exists and grep the logs for ERROR.</td></tr>
+<tr><td>Warning "break level degeneracy"</td><td>BSEBands (or the response bands) split a degenerate group; widen the window.</td></tr>
+<tr><td>No <code>eps</code> file with a 2D cutoff</td><td>With <code>CUTGeo="slab z"</code> the optics output is <code>alpha</code> (2D polarizability).</td></tr>
+<tr><td>ypp refuses the BSE database</td><td>The RIM of the BSE (RL components, random points) differs from <code>RandQpts</code>/<code>RandGvec</code> in the ypp input.</td></tr>
+<tr><td>Old results reappear after changing a parameter</td><td>A database of the same job name was reused. Use a new <code>-J</code>.</td></tr>
+<tr><td>Casida run stops before the solver <span class="fork">fork</span></td><td>Bands, G basis, Lkind, occupations or QP energies differ from the export; the message says which.</td></tr>
+<tr><td>Casida with f<sub>xc</sub>(&omega;) stops on the grid <span class="fork">fork</span></td><td>BEnRange/BEnSteps/BDmRange differ from the export; the message prints the values to use.</td></tr>
+</table>
+<p style="font-size:12px;color:#666">Variable names, descriptions and defaults are taken from the Yambo source of this fork
+(<code>src/interface/INIT_load.F</code>, <code>src/modules/SET_defaults.F</code>, <code>mod_BS.F</code>, <code>mod_Chi.F</code>, <code>src/driver/options_*.c</code>).
+Full theory and tests of the fork features: <code>doc/greens_function_fxc.md</code>.</p>
+
+</body>
+</html>
