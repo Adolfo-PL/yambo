@@ -132,7 +132,7 @@ input; otherwise it recomputes it or stops. When you change a parameter, use a n
 <tr><td>BSE with a window model of W <span class="fork">fork</span> <span class="exp">experimental</span></td><td>BSE input + <code>BSEWWind</code></td><td>BSEWWind (converge it), a new job name per window</td><td>as the BSE</td></tr>
 <tr><td>Kernel from the BSE <span class="fork">fork</span></td><td>BSE input + <code>BSEChiOut</code></td><td>BSEmod "coupling", BSEChiOut, BSENGexx = BSENGfxc, BSEGinplane</td><td><code>&lt;job&gt;/ndb.Chi</code></td></tr>
 <tr><td>Casida with a kernel <span class="fork">fork</span></td><td>BSE input, <code>BSKmod="CHI"</code></td><td>same bands, G basis, energies as the export; BSEChiDyn for f<sub>xc</sub>(&omega;)</td><td><code>o-*.*_chidyn_bse</code> (dynamic), <code>*_diago_bse</code> (static)</td></tr>
-<tr><td>Kernel to text <span class="fork">fork</span></td><td><code>fxc_export.py &lt;dir&gt;</code></td><td><code>--static</code>, <code>--sym</code>, <code>--inplane</code>, <code>--at</code></td><td><code>.dat</code>, <code>.npz</code></td></tr>
+<tr><td>Kernel to text <span class="fork">fork</span></td><td><code>fxc_export.py &lt;dir&gt;</code></td><td><code>--static</code>, <code>--sym</code>, <code>--inplane</code>, <code>--at</code>, <code>--no-text</code> (only the .npz)</td><td><code>.dat</code>, <code>.npz</code></td></tr>
 </table>
 
 <a name="sec_runlevels"></a><h2>RUNLEVELS (FLAGS)</h2>

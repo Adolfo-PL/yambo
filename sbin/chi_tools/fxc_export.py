@@ -9,7 +9,7 @@
 """
 fxc_export.py -- write the kernel fxc_GG'(q, w) of an ndb.Chi as plain text (and .npz).
 
-  python fxc_export.py <dir with ndb.Chi> [--out fxc_GGq] [--static] [--sym]
+  python fxc_export.py <dir with ndb.Chi> [--out fxc_GGq] [--static] [--sym] [--no-text]
 
 For every q fragment present (a BSEChiOut export holds only the optical q -> 0) the text
 file lists q, the G vectors with |q+G|, and the full G x G' matrix at each frequency
@@ -19,6 +19,12 @@ the bare Coulomb interaction; its head is -alpha/(4 pi), alpha = -fxc_00 q^2.
 Units: fxc as stored (Hartree atomic units); |q+G| in bohr^-1; frequencies in eV.
 G as stored in CHI_RL_vecs (Yambo's Cartesian components, units of 2 pi/alat per axis).
 The .npz holds the same arrays: G, qpg[iq], q[iq], freqs_eV[iq], fxc[iq] (nw, nG, nG).
+
+--no-text writes only the .npz (no .dat): for large bases and many q, where the text file would be
+several GB.
+
+The .npz is complex128. ndb.Chi stores fxc in Yambo's working precision (single unless Yambo was
+built with double precision): converting to double keeps every stored digit, it adds none.
 
 --inplane keeps only the G with G_z = 0: for a kernel exported with BSEGinplane the other
 rows and columns are zero by construction (exchange and fxc act on the in-plane G only).
@@ -44,7 +50,7 @@ def text(v):
 
 def cplx(v):
     x = np.asarray(v[:])
-    return x[..., 0] + 1j * x[..., 1]
+    return (x[..., 0] + 1j * x[..., 1]).astype(np.complex128)
 
 
 def at_frequency(data, table):
@@ -80,6 +86,7 @@ def main():
     ap.add_argument('--static', action='store_true', help='w = 0 only')
     ap.add_argument('--sym', action='store_true', help='also fxc |q+G||q+G\'|/4pi')
     ap.add_argument('--inplane', action='store_true', help='keep only the G with G_z = 0')
+    ap.add_argument('--no-text', action='store_true', help='write only the .npz')
     ap.add_argument('--at', help='table "iq w_eV": the kernel at one real frequency per q')
     a = ap.parse_args()
 
@@ -122,39 +129,40 @@ def main():
         data, at_note = at_frequency(data, np.loadtxt(a.at, ndmin=2))
         a.static = True
 
-    with open(a.out + '.dat', 'w') as o:
-        o.write(f'# fxc_GG\'(q, w) from {os.path.abspath(a.dir)}/ndb.Chi\n')
-        o.write(f'# mode: {mode}\n# {action}\n# convention: {conv}\n')
-        if gdb:
-            o.write(f'# G set: {gdb}\n')
-        if a.inplane:
-            o.write('# --inplane: only the G with G_z = 0 are listed\n')
-        o.write(f'# units: fxc Hartree atomic units; |q+G| bohr^-1; w eV. G: CHI_RL_vecs as stored\n')
-        o.write(f'# q fragments present: {sorted(data)} of {qpts.shape[0]} q points in the header\n')
-        o.write(f'# nG = {ng}\n')
-        for iq, (w, fx) in data.items():
-            qpg = np.abs(qpg_all[:, iq - 1])
-            qv = q0 if (iq == 1 and np.any(q0)) else qpts[iq - 1]
-            o.write(f'\n# ===== iq = {iq}   q = {qv[0]:.8e} {qv[1]:.8e} {qv[2]:.8e} (q0 direction for iq=1)\n')
-            o.write('#   iG      G_1          G_2          G_3        |q+G|\n')
-            for i in range(ng):
-                o.write(f'  {i + 1:4d} {G[i, 0]:12.6f} {G[i, 1]:12.6f} {G[i, 2]:12.6f} {qpg[i]:14.6e}\n')
-            iws = [0] if a.static else range(len(w))
-            for iw in iws:
-                if iq in at_note:
-                    o.write(f'# --- w = {w[iw].real:.6f} eV: {at_note[iq]}\n')
-                else:
-                    o.write(f'# --- iw = {iw + 1}   w = {w[iw].real:.6f} {w[iw].imag:+.6f}i eV\n')
-                o.write('#   iG  iG\'      Re fxc            Im fxc' +
-                        ('          Re fxc*|q+G||q+G\'|/4pi  Im' if a.sym else '') + '\n')
+    if not a.no_text:
+        with open(a.out + '.dat', 'w') as o:
+            o.write(f'# fxc_GG\'(q, w) from {os.path.abspath(a.dir)}/ndb.Chi\n')
+            o.write(f'# mode: {mode}\n# {action}\n# convention: {conv}\n')
+            if gdb:
+                o.write(f'# G set: {gdb}\n')
+            if a.inplane:
+                o.write('# --inplane: only the G with G_z = 0 are listed\n')
+            o.write(f'# units: fxc Hartree atomic units; |q+G| bohr^-1; w eV. G: CHI_RL_vecs as stored\n')
+            o.write(f'# q fragments present: {sorted(data)} of {qpts.shape[0]} q points in the header\n')
+            o.write(f'# nG = {ng}\n')
+            for iq, (w, fx) in data.items():
+                qpg = np.abs(qpg_all[:, iq - 1])
+                qv = q0 if (iq == 1 and np.any(q0)) else qpts[iq - 1]
+                o.write(f'\n# ===== iq = {iq}   q = {qv[0]:.8e} {qv[1]:.8e} {qv[2]:.8e} (q0 direction for iq=1)\n')
+                o.write('#   iG      G_1          G_2          G_3        |q+G|\n')
                 for i in range(ng):
-                    for j in range(ng):
-                        v = fx[iw, i, j]
-                        line = f'  {i + 1:4d} {j + 1:4d} {v.real:17.9e} {v.imag:17.9e}'
-                        if a.sym:
-                            s = v * qpg[i] * qpg[j] / (4 * np.pi)
-                            line += f' {s.real:17.9e} {s.imag:17.9e}'
-                        o.write(line + '\n')
+                    o.write(f'  {i + 1:4d} {G[i, 0]:12.6f} {G[i, 1]:12.6f} {G[i, 2]:12.6f} {qpg[i]:14.6e}\n')
+                iws = [0] if a.static else range(len(w))
+                for iw in iws:
+                    if iq in at_note:
+                        o.write(f'# --- w = {w[iw].real:.6f} eV: {at_note[iq]}\n')
+                    else:
+                        o.write(f'# --- iw = {iw + 1}   w = {w[iw].real:.6f} {w[iw].imag:+.6f}i eV\n')
+                    o.write('#   iG  iG\'      Re fxc            Im fxc' +
+                            ('          Re fxc*|q+G||q+G\'|/4pi  Im' if a.sym else '') + '\n')
+                    for i in range(ng):
+                        for j in range(ng):
+                            v = fx[iw, i, j]
+                            line = f'  {i + 1:4d} {j + 1:4d} {v.real:17.9e} {v.imag:17.9e}'
+                            if a.sym:
+                                s = v * qpg[i] * qpg[j] / (4 * np.pi)
+                                line += f' {s.real:17.9e} {s.imag:17.9e}'
+                            o.write(line + '\n')
     np.savez(a.out + '.npz', G=G, q=np.array([q0 if iq == 1 else qpts[iq - 1] for iq in data]),
              iq=np.array(sorted(data)), qpg=np.array([np.abs(qpg_all[:, iq - 1]) for iq in data]),
              freqs_eV=np.array([data[iq][0] for iq in data]),
@@ -163,7 +171,7 @@ def main():
         qpg = np.abs(qpg_all[:, iq - 1])
         wl = f'{w[0].real:.4f} eV' if a.at else '0'
         print(f'iq={iq}: nG={ng}, {len(w)} frequencies; alpha(w={wl}) = {-fx[0, 0, 0].real * qpg[0] ** 2:.5f}')
-    print(f'wrote {a.out}.dat and {a.out}.npz')
+    print(f'wrote {a.out}.npz' if a.no_text else f'wrote {a.out}.dat and {a.out}.npz')
 
 
 if __name__ == '__main__':
