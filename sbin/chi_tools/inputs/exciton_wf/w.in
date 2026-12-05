@@ -1,0 +1,23 @@
+em1s
+rim_cut
+X_Threads= 2
+DIP_Threads= 2
+DIP_CPU= "1 24 1"
+DIP_ROLEs= "k c v"
+X_and_IO_CPU= "1 1 1 24 1"
+X_and_IO_ROLEs= "q g k c v"
+CUTGeo= "slab z"
+RandQpts= 1000000
+RandGvec= 100 RL
+
+Chimod= "hartree"
+% DipBands
+ 1 | 100 |
+%
+% BndsRnXs
+ 1 | 100 |
+%
+NGsBlkXs= 6 Ry
+% LongDrXs
+ 1.0 | 0.0 | 0.0 |
+%

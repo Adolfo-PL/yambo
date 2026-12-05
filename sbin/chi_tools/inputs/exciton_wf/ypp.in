@@ -1,0 +1,8 @@
+excitons
+amplitude
+States= "1 - 6"
+Weight_treshold= 1.E-7
+Degen_Step= 0.001 eV
+BSQindex= 1
+RandQpts= 1000000
+RandGvec= 111 RL

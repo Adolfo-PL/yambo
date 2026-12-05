@@ -8,7 +8,7 @@
 #
 """
 plot_exc_kweights.py -- radial k-space profiles of BSE excitons, from the .dat of exc_kweights.py
-(jobs/exciton_wf.sh). x: energy of the transition shell above the gap (rings of k points around K);
+(jobs/bse_wf.sh). x: energy of the transition shell above the gap (rings of k points around K);
 y: mean weight |A_t|^2 per transition of the shell, normalized per state. A 1s state decreases from
 K; a 2s state drops to ~0 at its node and rises again.
 Everything you may want to change is in the SETTINGS block below.
@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 # ======================= SETTINGS: edit here =======================
 
 TITLE = r'WS$_2$, bands 13-14, 24$\times$24 k: exciton weight per transition vs transition energy'
-DAT   = 'prod/wf_nqr1200_b13_14_ks_br0p05_n1500_ref_kweights.dat'
+DAT   = 'kweights.dat'      # from jobs/bse_wf.sh, in the folder with SAVE
 XMAX  = 0.8           # eV above the gap
 LOGY  = False         # True: logarithmic weight axis
 OUT   = 'exc_kweights.png'
