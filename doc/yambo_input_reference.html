@@ -26,6 +26,8 @@ td.vdesc { padding:4px 14px 6px 24px; overflow-wrap:anywhere; }
 td.vdesc pre { margin:4px 0; }
 .top { text-align:right; font-size:12px; margin-bottom:8px; }
 .fork { font-size:11px; color:#fff; background:#782167; padding:1px 5px; border-radius:3px; font-weight:normal; }
+.exp { font-size:11px; color:#fff; background:#b35900; padding:1px 5px; border-radius:3px; font-weight:normal; }
+table.sheet td.c { text-align:center; }
 table.sheet { border-collapse:collapse; width:100%; font-size:13px; line-height:1.45em; display:block; overflow-x:auto; }
 table.sheet th { background:#005789; color:#fff; padding:4px 6px; text-align:left; }
 table.sheet td { border:1px solid #c8c8c8; padding:4px 6px; vertical-align:top; }
@@ -49,10 +51,11 @@ table.sheet tr:nth-child(even) td { background:#f4f8fb; }
 <p><a href="#sec_screening">SCREENING AND RESPONSE (X)</a></p><blockquote><a href="#Chimod">Chimod</a> | <a href="#BndsRnXs">BndsRnXs</a> | <a href="#NGsBlkXs">NGsBlkXs</a> | <a href="#LongDrXs">LongDrXs</a> | <a href="#QpntsRXs">QpntsRXs</a> | <a href="#PPAPntXp">PPAPntXp</a> | <a href="#XTermKind">XTermKind</a> | <a href="#EnRngeXd">EnRngeXd / DmRngeXd / ETStpsXd</a> | <a href="#DipBands">DipBands</a></blockquote>
 <p><a href="#sec_gw">GW QUASIPARTICLE ENERGIES</a></p><blockquote><a href="#EXXRLvcs">EXXRLvcs</a> | <a href="#VXCRLvcs">VXCRLvcs</a> | <a href="#GbndRnge">GbndRnge</a> | <a href="#QPkrange">QPkrange</a> | <a href="#DysSolver">DysSolver</a> | <a href="#GTermKind">GTermKind</a> | <a href="#GTermEn">GTermEn</a> | <a href="#GDamping">GDamping</a></blockquote>
 <p><a href="#sec_qpuse">USING QP ENERGIES IN LATER RUNS</a></p><blockquote><a href="#KfnQPdb">KfnQPdb</a> | <a href="#XfnQPdb">XfnQPdb</a> | <a href="#KfnQP_E">KfnQP_E</a></blockquote>
-<p><a href="#sec_bse">BETHE-SALPETER EQUATION (BSE)</a></p><blockquote><a href="#BSEmod">BSEmod</a> | <a href="#BSKmod">BSKmod</a> | <a href="#BSEBands">BSEBands</a> | <a href="#BSENGexx">BSENGexx</a> | <a href="#BSENGBlk">BSENGBlk</a> | <a href="#BSEQptR">BSEQptR</a> | <a href="#Lkind">Lkind</a> | <a href="#BSSmod">BSSmod</a> | <a href="#BEnRange">BEnRange</a> | <a href="#BEnSteps">BEnSteps</a> | <a href="#BDmRange">BDmRange</a> | <a href="#BLongDir">BLongDir</a> | <a href="#BSEprop">BSEprop</a> | <a href="#WRbsWF">WRbsWF</a> | <a href="#BSSNEig">BSSNEig / BSSEnTarget</a> | <a href="#BSHayTrs">BSHayTrs</a> | <a href="#BSEEhEny">BSEEhEny</a></blockquote>
+<p><a href="#sec_bse">BETHE-SALPETER EQUATION (BSE)</a></p><blockquote><a href="#BSEmod">BSEmod</a> | <a href="#BSKmod">BSKmod</a> | <a href="#BSEBands">BSEBands</a> | <a href="#BSENGexx">BSENGexx</a> | <a href="#BSENGBlk">BSENGBlk</a> | <a href="#BSEQptR">BSEQptR</a> | <a href="#Lkind">Lkind</a> | <a href="#BSSmod">BSSmod</a> | <a href="#BEnRange">BEnRange</a> | <a href="#BEnSteps">BEnSteps</a> | <a href="#BDmRange">BDmRange</a> | <a href="#BLongDir">BLongDir</a> | <a href="#BSEprop">BSEprop</a> | <a href="#WRbsWF">WRbsWF</a> | <a href="#BSSNEig">BSSNEig / BSSEnTarget</a> | <a href="#BSHayTrs">BSHayTrs</a> | <a href="#BSEEhEny">BSEEhEny</a> | <a href="#BSEWWind">BSEWWind</a></blockquote>
 <p><a href="#sec_tddft">TDDFT KERNELS SHIPPED WITH YAMBO</a></p><blockquote><a href="#FxcGRLc">FxcGRLc</a> | <a href="#LRC_alpha">LRC_alpha</a> | <a href="#LRC_beta">LRC_beta</a> | <a href="#PF_alpha">PF_alpha</a> | <a href="#FxcMode">FxcMode</a></blockquote>
 <p><a href="#sec_kernels">KERNELS FROM THE BSE AND TDDFT-CASIDA (THIS FORK)</a></p><blockquote><a href="#BSEChiOut">BSEChiOut</a> | <a href="#BSENGfxc">BSENGfxc</a> | <a href="#BSEGinplane">BSEGinplane</a> | <a href="#BSEChiSolver">BSEChiSolver</a> | <a href="#BSEChiDyn">BSEChiDyn</a> | <a href="#BSEChiKoutW">BSEChiKoutW / BSEChiKoutB</a> | <a href="#ChiFxc">ChiFxc, ChiGMode, ChiGDb, ChiGAxis</a> | <a href="#ChiRcondMin">ChiRcondMin</a></blockquote>
 <p><a href="#sec_ypp">YPP: EXCITON ANALYSIS</a></p><blockquote><a href="#ypp_excitons">excitons / amplitude</a> | <a href="#ypp_States">States</a> | <a href="#ypp_Weight_treshold">Weight_treshold</a> | <a href="#ypp_Degen_Step">Degen_Step</a> | <a href="#ypp_BSQindex">BSQindex</a> | <a href="#ypp_RandQpts">RandQpts, RandGvec</a></blockquote>
+<p><a href="#sec_guide">TDDFT KERNEL GUIDE: WHICH KERNEL DOES WHAT</a></p>
 <p><a href="#workflow">EXAMPLE WORKFLOW: GW &rarr; BSE &rarr; TDDFT KERNEL</a> | <a href="#converge">CONVERGENCE CHECKLIST</a> | <a href="#pitfalls">COMMON ERRORS</a></p></div>
 
 <a name="intro"></a><h2>INTRODUCTION</h2>
@@ -76,8 +79,8 @@ BSKmod= "SEX"                # string
 BSENGexx= 1200 RL            # number + unit (RL = number of G vectors; or Ry, mHa)
 ElecTemp= 0.025852 eV        # energy (eV, Ha, mHa) or temperature (K)
 WRbsWF                       # flag: present = on
-% BSEBands                   # array: between two % lines, values separated by |
- 13 | 14 |
+% BSEBands                   
+ 13 | 14 |                   # array: between two % lines, values separated by |
 %
 % BEnRange
  0.0 | 3.0 | eV              # unit after the last value
@@ -126,6 +129,7 @@ input; otherwise it recomputes it or stops. When you change a parameter, use a n
 <tr><td>BSE, large system</td><td><code>-y h</code> (Haydock) or <code>-y s</code> (SLEPc)</td><td>BSHayTrs; BSSNEig, BSSEnTarget</td><td>spectrum; lowest states</td></tr>
 <tr><td>TDDFT-ALDA, transition space</td><td><code>-o b -k alda -y d</code></td><td>BSKmod "ALDA", FxcGRLc</td><td>spectrum</td></tr>
 <tr><td>Exciton weights in k space</td><td>BSE + <code>WRbsWF</code>; <code>ypp -e a</code></td><td>States, Weight_treshold, Degen_Step, RandQpts/RandGvec</td><td><code>o-*.exc_qpt1_weights_at_n</code></td></tr>
+<tr><td>BSE with a window model of W <span class="fork">fork</span> <span class="exp">experimental</span></td><td>BSE input + <code>BSEWWind</code></td><td>BSEWWind (converge it), a new job name per window</td><td>as the BSE</td></tr>
 <tr><td>Kernel from the BSE <span class="fork">fork</span></td><td>BSE input + <code>BSEChiOut</code></td><td>BSEmod "coupling", BSEChiOut, BSENGexx = BSENGfxc, BSEGinplane</td><td><code>&lt;job&gt;/ndb.Chi</code></td></tr>
 <tr><td>Casida with a kernel <span class="fork">fork</span></td><td>BSE input, <code>BSKmod="CHI"</code></td><td>same bands, G basis, energies as the export; BSEChiDyn for f<sub>xc</sub>(&omega;)</td><td><code>o-*.*_chidyn_bse</code> (dynamic), <code>*_diago_bse</code> (static)</td></tr>
 <tr><td>Kernel to text <span class="fork">fork</span></td><td><code>fxc_export.py &lt;dir&gt;</code></td><td><code>--static</code>, <code>--sym</code>, <code>--inplane</code>, <code>--at</code></td><td><code>.dat</code>, <code>.npz</code></td></tr>
@@ -633,6 +637,13 @@ strengths, the lowest transition (gap) and the binding energy (lines starting <c
 </table>
 <div class="top">[<a href="#__top__">Back to Top</a>]</div>
 
+<a name="BSEWWind"></a><table class="var">
+<tr><th class="vname">BSEWWind <span class="fork">fork</span> <span class="exp">experimental</span></th><td class="vtype">REAL (energy)</td></tr>
+<tr><td class="vlab"><i>Default:</i></td><td class="vdef">0 (off: W everywhere)</td></tr>
+<tr><td colspan="2" class="vdesc">Window model of the screened interaction W. S = the transitions within <code>BSEWWind</code> of the lowest one. W is computed inside S, between S and every other transition, and on the diagonal; W between two different transitions outside S is set to zero and its collisions are not computed. This cuts the cost of the W part of the kernel (the dominant part of a BSE on a dense grid) while keeping the low-energy excitons. It applies to every run that builds the kernel, kernel exports (<a href="#BSEChiOut">BSEChiOut</a>) included. Example: <code>BSEWWind= 0.75 eV</code>. <br>Check: the report prints <code>[BSE] BSEWWind: ... Lowest transition, top of the window</code> and a warning. A build without this variable ignores the line silently. A kernel database written with another window is reused as it is: use a new job name for each window. Not compatible with <code>BSKCut</code>. Not for doped (partly filled) bands yet: the window starts at the lowest transition, which is then an intraband one. Test (monolayer WS2, 24&times;24, TDA, bands 13-15): window 0.5 / 0.75 / 1.0 eV moves the A exciton by +13.5 / +5.8 / +3.0 meV with 0.70 / 0.80 / 0.87 of the A peak height; converge the window on your own system. See the <a href="#sec_guide">kernel guide</a>.</td></tr>
+</table>
+<div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
 <a name="sec_tddft"></a><h2>TDDFT KERNELS SHIPPED WITH YAMBO</h2>
 <p>Two places: in G space (<code>-o c -k alda|lrc</code>, Dyson equation for &chi;) or in transition space
 (<code>-o b -k alda</code>, Casida form: <code>BSKmod="ALDA"</code>). Model kernels give spectra cheaply but
@@ -780,6 +791,65 @@ run with <code>WRbsWF</code>: <code>ypp -F ypp.in -J bse</code>. Generate a full
 <tr><td colspan="2" class="vdesc">Must equal the RIM of the BSE run (its report, section ndb.RIM: "Coulombian RL components", "RIM random points"); otherwise ypp refuses the database.</td></tr>
 </table>
 <div class="top">[<a href="#__top__">Back to Top</a>]</div>
+
+
+<a name="sec_guide"></a><h2>TDDFT KERNEL GUIDE: WHICH KERNEL DOES WHAT</h2>
+<p>In TDDFT the excitons come from the exchange-correlation kernel f<sub>xc</sub>. In Casida form the coupling of two
+transitions t, t' is the exchange v plus the projected kernel &lang;t|f<sub>xc</sub>|t'&rang; = &Sigma;<sub>GG'</sub> &rho;<sub>t</sub>(G)<sup>*</sup>
+f<sub>xc</sub>(G,G') &rho;<sub>t'</sub>(G'). The BSE has instead the screened direct term W<sub>tt'</sub>, a four-point
+interaction. A two-point kernel can reproduce it only as far as the pair densities &rho;<sub>t</sub>(G) span the
+transitions, or by becoming frequency dependent. The kernels differ in how they handle that.</p>
+
+<h3>Kernels</h3>
+<table class="sheet">
+<tr><th>Kernel</th><th>Select</th><th>Formula</th><th>&omega;-dependent</th><th>Exact?</th><th>Built from</th></tr>
+<tr><td>RPA (none)</td><td><code>Chimod</code> / <code>BSKmod= "Hartree"</code></td><td>f<sub>xc</sub> = 0 (local fields only)</td><td class="c">-</td><td>no excitons</td><td>KS or QP energies</td></tr>
+<tr><td>ALDA</td><td><code>-k alda</code>; <code>BSKmod= "ALDA"</code></td><td>&delta;v<sub>xc</sub>/&delta;n of the LDA, local</td><td class="c">no</td><td>no: lacks the long-range 1/q&sup2; tail, so no bound excitons in semiconductors</td><td>DFT density</td></tr>
+<tr><td>LRC</td><td><code>-k lrc</code>; LRC_alpha, LRC_beta</td><td>&minus;(&alpha; + &beta;&omega;&sup2;)/|q+G|&sup2;</td><td class="c">optional</td><td>no: one parameter</td><td>&alpha; fitted or from &epsilon;<sub>&infin;</sub></td></tr>
+<tr><td>PF, JGM</td><td><code>PF_alpha</code> (CUR, EMP, RBO, JGM)</td><td>long-range models with &alpha; from the system</td><td class="c">no</td><td>no</td><td>model</td></tr>
+<tr><td>Exact <span class="fork">fork</span></td><td><code>BSEChiOut= "exc"</code> / <code>"full"</code></td><td>f<sub>xc</sub>(&omega;) = &chi;<sub>ref</sub><sup>-1</sup> &minus; P<sup>-1</sup>, P = proper BSE response</td><td class="c">yes</td><td>yes, by construction (Casida = BSE)</td><td>a coupled BSE, solved at every frequency</td></tr>
+<tr><td>MDR <span class="fork">fork</span></td><td><code>BSEChiOut= "mdr"</code></td><td>W to first order in its off-diagonal part, W<sub>tt</sub> moved into the energies; P<sup>-1</sup> = p<sub>0</sub><sup>-1</sup> &minus; p<sub>0</sub><sup>-1</sup>&delta;P p<sub>0</sub><sup>-1</sup></td><td class="c">yes</td><td>when W is diagonal in the transitions; error 2nd order in the off-diagonal W</td><td>the BSE matrix (W part)</td></tr>
+<tr><td>Nanoquanta, first order <span class="fork">fork</span></td><td><code>BSEChiOut= "nq"</code></td><td>f<sub>xc</sub> = &chi;<sub>0</sub><sup>-1</sup> T<sub>2</sub> &chi;<sub>0</sub><sup>-1</sup>, T<sub>2</sub> = &Sigma; &rho;<sub>t</sub> W<sub>tt'</sub> &rho;<sub>t'</sub><sup>*</sup>/((E<sub>t</sub>&minus;&omega;)(E<sub>t'</sub>&minus;&omega;))</td><td class="c">yes</td><td>when W<sub>tt</sub> &laquo; E<sub>t</sub> &minus; E<sub>exciton</sub>; MDR with the diagonal left at first order</td><td>the BSE matrix (W part)</td></tr>
+<tr><td>Static Nanoquanta <span class="fork">fork</span></td><td><code>BSEChiOut= "nqs"</code>, <code>"nqs-res"</code> (TDA)</td><td>f<sub>xc</sub> = (1/c) &Phi;<sup>+</sup> W &Phi;<sup>+&dagger;</sup>, &Phi;<sup>+</sup> = pseudo-inverse of the pair densities</td><td class="c">no</td><td>iff rank(&Phi;) = number of transitions (needs N<sub>G</sub> &ge; N<sub>t</sub>, 3D G); otherwise the best static projection</td><td>pair densities + W part</td></tr>
+<tr><td>Green's-function kernels <span class="fork">fork</span></td><td><code>ChiFxc</code> + <code>ChiGMode</code></td><td>&chi;<sub>0</sub><sup>-1</sup> &minus; P<sup>-1</sup> with P a QP bubble (COHSEX, QP, DYSON)</td><td class="c">yes</td><td>opens the gap; binds no exciton (no e-h attraction in P)</td><td>GW energies / spectral functions</td></tr>
+<tr><td>Window model of W <span class="fork">fork</span> <span class="exp">experimental</span></td><td><code>BSEWWind= D eV</code></td><td>not a kernel: W kept inside a window of width D above the gap, between it and the rest, and on the diagonal</td><td class="c">-</td><td>approaches the full BSE as D grows</td><td>any BSE, and every kernel exported from it</td></tr>
+</table>
+
+<h3>Results on monolayer WS2 test systems</h3>
+<p>Share of the BSE binding energy each kernel keeps (binding = lowest transition &minus; lowest bright exciton). The
+three test systems differ; numbers from different rows are not comparable to better than their system.</p>
+<table class="sheet">
+<tr><th>Kernel</th><th>Binding kept</th><th>System</th></tr>
+<tr><td>Exact f<sub>xc</sub>(&omega;)</td><td>100% (spectrum identical)</td><td>all</td></tr>
+<tr><td>Exact, frozen at &omega; = 0</td><td>7%</td><td>12&times;12, no SOC, bands 11-16, GW energies</td></tr>
+<tr><td>MDR f<sub>xc</sub>(&omega;)</td><td>93% (peak height 8.14 vs 8.00)</td><td>same 12&times;12 system</td></tr>
+<tr><td>MDR f<sub>xc</sub>(&omega;)</td><td>98-99%</td><td>6&times;6 with SOC (weak screening)</td></tr>
+<tr><td>NQ f<sub>xc</sub>(&omega;)</td><td>55%, A peak 2.4&times; too tall</td><td>6&times;6 with SOC (W<sub>tt</sub> close to the binding there)</td></tr>
+<tr><td>LRC, &alpha; fitted to the exciton</td><td>position by construction, 11&times; too bright</td><td>12&times;12, no SOC</td></tr>
+<tr><td>LRC, &alpha; = 2.3355 (from E<sub>X</sub>)</td><td>26%</td><td>12&times;12, no SOC</td></tr>
+<tr><td>PF kernels / JGM</td><td>5-8% / overbinds</td><td>12&times;12, no SOC</td></tr>
+<tr><td>Static Nanoquanta, 1v+1c (576 transitions)</td><td>91% (rank 167 of 576)</td><td>24&times;24, no SOC, DFT energies, TDA, 1211 G</td></tr>
+<tr><td>Static Nanoquanta, 2v+2c (2304)</td><td>88% (rank 354)</td><td>same</td></tr>
+<tr><td>Static Nanoquanta, 5v+5c (14400)</td><td>47% (rank 460); A peak about 2.3&times; too tall</td><td>same</td></tr>
+</table>
+<p>The static Nanoquanta rank stops growing with more G vectors (1152 transitions: rank 247, 272, 275 with
+1211, 2423, 3607 G), so adding G does not make it exact; adding bands lowers the share kept. No static or
+two-point kernel tested here reproduces the second (2s-like) bright BSE peak.</p>
+
+<h3>Which one to use</h3>
+<ul>
+<li><b>A kernel that reproduces the BSE</b> (e.g. to feed another TDDFT code): <code>"exc"</code>, with its frequency
+dependence. It costs a full BSE (the export solves the BSE at every frequency).</li>
+<li><b>An approximate frequency-dependent kernel</b>: <code>"mdr"</code>. As implemented the export still builds the
+full BSE matrix, so it is not cheaper than <code>"exc"</code> to produce; its value is the approximation itself.</li>
+<li><b>A static kernel</b>: <code>"nqs-res"</code> (TDA) or <code>"nqs"</code>. Good with one or two band pairs; check
+rank and residual in the report.</li>
+<li><b>A cheaper BSE</b> (and cheaper kernels from it): <code>BSEWWind</code>, converged on the window.</li>
+<li><b>Model kernels</b> (ALDA, LRC, PF, JGM): quick spectra; not reliable for 2D excitons.</li>
+</ul>
+<p>All BSE-derived kernels need the W part of the BSE matrix, the expensive step of a BSE; none of them is
+cheaper to produce than the BSE itself. A static kernel is cheaper to <i>use</i> (one diagonalization, no
+frequency loop).</p>
 
 
 <a name="workflow"></a><h2>EXAMPLE WORKFLOW: GW &rarr; BSE &rarr; TDDFT KERNEL</h2>
@@ -944,8 +1014,8 @@ RandGvec= 100 RL
 % BSEBands
  13 | 15 |
 %
-% BEnRange                   # identical to the export
- 0 | 3.5 | eV
+% BEnRange
+ 0 | 3.5 | eV                 # identical to the export
 %
 % BDmRange
  0.05 | 0.05 | eV
@@ -961,6 +1031,33 @@ KfnQPdb= "E < prod/gw/ndb.QP"  # same energies as the export ("exc")</pre>
 <p>The Casida run stops if bands, G basis, occupations, QP energies or Lkind differ from the export. With
 <code>"exc"</code> and BSEChiDyn the spectrum equals the BSE one; the static run shows what a frequency-independent
 kernel keeps.</p>
+
+<h3>5b. Other kernels from the same BSE <span class="fork">fork</span></h3>
+<p><b>MDR or first-order Nanoquanta</b>: steps 4 and 5 unchanged except <code>BSEChiOut= "mdr"</code> (or <code>"nq"</code>)
+and a new job name (<code>-J "kxmdr,w"</code>, copy to <code>prod/kmdr</code>, Casida with <code>-J "casmdr,kmdr,w"</code>).
+The Casida run reads them like an "exc" kernel (same QP energies).</p>
+<p><b>Static Nanoquanta</b>: TDA export and Casida in the 3D G basis (no BSEGinplane), with at least as many G as
+transitions; the Casida run is static (no BSEChiDyn):</p>
+<pre class="inp"># kxs.in = bse.in (step 3) with:
+BSEmod= "resonant"
+BSEChiOut= "nqs-res"
+BSENGexx= 1200 RL            # >= number of transitions (here 13-15 on 24x24: 1152)
+BSENGfxc= 1200 RL
+# report: "[Chi/BSK] NQS: transitions (rows), G vectors, rank" and the residual |Kf - W|/|W|
+
+# cass.in = cas.in (step 5) with BSEmod= "resonant", BSENGexx = BSENGfxc = 1200 RL,
+# no BSEGinplane, no BSEChiDyn</pre>
+<p>Rank equal to the transitions and residual &le; 1e-6: the static Casida equals the BSE. Otherwise the kernel is a
+projection and the spectrum differs; the report says by how much W was lost.</p>
+
+<h3>5c. A cheaper BSE: window model of W <span class="fork">fork</span> <span class="exp">experimental</span></h3>
+<pre class="inp"># bse.in (step 3) plus one line, one job per window:
+BSEWWind= 0.75 eV</pre>
+<pre class="inp">for D in 0.5 0.75 1.0; do
+  sed "\$a BSEWWind= $D eV" bse.in > bse_w$D.in
+  OMP_NUM_THREADS=48 yambo -F bse_w$D.in -J "bsew$D,w" -O prod -C .
+done
+grep "lowest bright" r-bse_* r-bsew*      # compare with the full BSE; increase D until it stops moving</pre>
 
 <h3>6. The kernel as text <span class="fork">fork</span></h3>
 <pre class="inp">python3 sbin/chi_tools/fxc_export.py prod/kx --out fxc --sym          # fxc(G,G',w): .dat and .npz
