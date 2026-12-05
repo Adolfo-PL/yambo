@@ -92,6 +92,8 @@ echo "  SAVE: $NB bands, $NK IBZ / $NKBZ BZ k-points (q: the same), VB $VB, dire
 echo "  alat factors $ALAT; temperature $TEMP"
 echo "  BSE: $((NKBZ)) transitions (bands 13-14); MPI $NP x $OMP_NUM_THREADS threads, one-task steps $NT threads"
 mkdir -p $P
+[ -e $P/SAVE ] || ln -s ../SAVE $P/SAVE           # yambo runs in prod/ (as exact_kernel.sh)
+[ -f $P/SAVE/ns.db1 ] || { echo "!!! prod/SAVE does not lead to the SAVE of $TOP: remove it and resubmit"; exit 1; }
 
 # --- 1. static screening ---
 if ls $P/w/ndb.em1s >/dev/null 2>&1; then echo "  prod/w/ndb.em1s exists: kept"
