@@ -42,7 +42,9 @@ NOMPI=""; yambo -h 2>&1 | grep -q nompi && NOMPI=-nompi
 [ -f SAVE/ns.db1 ]     || { echo "!!! no SAVE here: run in the folder with SAVE"; exit 1; }
 [ -f bse.in ]          || { echo "!!! no bse.in here"; exit 1; }
 [ -f ypp.in ]          || { echo "!!! no ypp.in here"; exit 1; }
-[ -f prod/w/ndb.em1s ] || { echo "!!! no prod/w/ndb.em1s: run w.sh first"; exit 1; }
+NQ=$(awk -F: '/IBZ K-points/{print $2+0; exit}' r_setup 2>/dev/null)
+[ "$(ls prod/w/ndb.em1s_fragment_* 2>/dev/null | wc -l)" -ge "${NQ:-1}" ] ||
+  { echo "!!! prod/w is incomplete (or missing): run w.sh until it reports all ${NQ:-?} q"; exit 1; }
 which ypp >/dev/null 2>&1 || { echo "!!! ypp not found: make ypp in $YSRC"; exit 1; }
 
 # 1. BSE
