@@ -38,6 +38,7 @@ module load yambo/5.3-cpu
 source "$NVHPC_ROOT/comm_libs/12.4/hpcx/latest/hpcx-init.sh" && hpcx_load
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 NOMPI=""; yambo -h 2>&1 | grep -q nompi && NOMPI=-nompi
+YNOMPI=""; ypp -h 2>&1 | grep -q nompi && YNOMPI=-nompi   # an MPI ypp started without srun hangs at start
 
 [ -f SAVE/ns.db1 ]     || { echo "!!! no SAVE here: run in the folder with SAVE"; exit 1; }
 [ -f bse.in ]          || { echo "!!! no bse.in here"; exit 1; }
@@ -46,6 +47,7 @@ NQ=$(awk -F: '/IBZ K-points/{print $2+0; exit}' r_setup 2>/dev/null)
 [ "$(ls prod/w/ndb.em1s_fragment_* 2>/dev/null | wc -l)" -ge "${NQ:-1}" ] ||
   { echo "!!! prod/w is incomplete (or missing): run w.sh until it reports all ${NQ:-?} q"; exit 1; }
 which ypp >/dev/null 2>&1 || { echo "!!! ypp not found: make ypp in $YSRC"; exit 1; }
+[ -n "$YNOMPI" ] || echo "  (ypp has no -nompi option: if it hangs with an empty log/ypp.out, it is an MPI build started without srun)"
 
 # 1. BSE
 if [ -f prod/bse/ndb.BS_diago_Q1 ]; then echo "prod/bse exists: BSE kept (to redo: delete prod/bse and r-bse_*)"
@@ -65,7 +67,7 @@ Q=$(awk '/ndb.RIM\]/{f=1} f&&/RIM random points/{print $NF; exit}' $REP)
 grep -q "^RandGvec= *$G RL" ypp.in && grep -q "^RandQpts= *$Q$" ypp.in ||
   { echo "!!! the BSE used RIM RandGvec= $G RL, RandQpts= $Q: put these two lines in ypp.in and resubmit"; exit 1; }
 rm -f o-bse.exc_qpt1_*
-ypp -F ypp.in -J bse -O prod -C . > log/ypp.out 2>&1
+ypp $YNOMPI -F ypp.in -J bse -O prod -C . > log/ypp.out 2>&1
 mv l-bse_* prod/LOG/ 2>/dev/null
 ls o-bse.exc_qpt1_weights_at_* >/dev/null 2>&1 || { echo "!!! ypp wrote no weights: see log/ypp.out"; exit 1; }
 
