@@ -54,7 +54,7 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! solve at z=0 and in the middle of the grid; if the setup fails or the two differ by more than
  ! diago_tol, the solve is used. The rest (bubble, kernel, checks, I/O) is the same.
  !
- use pars,           ONLY:SP,DP,pi,schlen,cZERO
+ use pars,           ONLY:SP,DP,pi,schlen,lchlen,cZERO
  use units,          ONLY:HA2EV
  use frequency,      ONLY:w_samp,W_reset,W_duplicate
  use electrons,      ONLY:levels,n_spinor,n_sp_pol
@@ -97,6 +97,8 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
  ! static kernels: exported from a resonant (TDA) BSE (l_tda), at z = 0 only, checked at one probe
  ! frequency zc(1) (the other modes: at nine frequencies of the BSE grid)
  logical                  :: l_tda
+ integer                  :: iu
+ character(lchlen)        :: dump_name
  integer                  :: nchk
  complex(DP)              :: zc(9),hc(9)
  character(3)             :: lab
@@ -334,6 +336,22 @@ subroutine K_Chi_export(iq,Ken,Xk,W)
      Kd(it)=Hw(it,it)
    enddo
    deallocate(xg)
+   !
+   ! Prototype dump (env YAMBO_CHI_PROTO_DUMP=<file>): rows, vertices, BSE matrix and its W part,
+   ! as a stream binary for sbin/chi_tools/proto (kernel prototypes outside Yambo)
+   call get_environment_variable('YAMBO_CHI_PROTO_DUMP',dump_name,status=ierr)
+   if (ierr==0.and.len_trim(dump_name)>0) then
+     open(newunit=iu,file=trim(dump_name),access='stream',form='unformatted',status='replace')
+     write(iu) n,nh,ng,ns
+     write(iu) Chi_dyn_c
+     write(iu) E_ref,sf,df,d
+     write(iu) S(:ns)
+     write(iu) BSS_eh_table(:nh,:5)
+     write(iu) real(g_vec(:ng,:),DP)
+     write(iu) Vf,H0,Hw
+     close(iu)
+     call msg('r','[Chi/BSK] prototype dump written',trim(dump_name))
+   endif
  endif
  !
  ! NQS: the static kernel once, on the G set S, from all rows ("nqs") or the resonant ones

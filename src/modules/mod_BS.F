@@ -98,6 +98,11 @@ module BS
  real(SP):: BS_field_direction(3,3)
  real(SP):: BS_max_val
  real(SP):: BS_K_cutoff
+ ! BSEWWind > 0: window model of the screened interaction. S = the transitions within BSEWWind of the
+ ! lowest one (BS_E_min). W is computed inside S, between S and the rest, and on the diagonal;
+ ! W between two different transitions outside S is left at zero (and is not computed)
+ real(SP):: BS_W_window=0._SP
+ real(SP):: BS_E_min=huge(1._SP)
  real(SP),allocatable :: BS_K_cutoff_done(:)
  real(SP),allocatable :: BSqpts(:,:)
  !
