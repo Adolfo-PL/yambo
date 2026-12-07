@@ -9,7 +9,7 @@
 """
 exc_kweights.py -- the k-space shape of BSE excitons from ypp's weights files.
 
-    exc_kweights.py PREFIX GAP OUT.dat [REPORT]
+    exc_kweights.py PREFIX GAP OUT.dat [REPORT] [--emax=E]
 
 PREFIX: the ypp output prefix, e.g. prod/o-wf_job, which has PREFIX.exc_qpt1_weights_at_<N> (ypp -e a,
 one per state or group of degenerate states). GAP: the lowest transition energy of the BSE window (eV).
@@ -25,17 +25,22 @@ profile of the exciton in k space:
   2s-like: large at K, a near-zero shell (the node of the radial wavefunction), then a second maximum.
 A p-like state (zero at K) is dark at q = 0. The ring spacing of the k grid limits the resolution.
 
+--emax=E: list the shells up to E eV above the gap (default 0.8). For excitons made of transitions
+away from the band edge (e.g. a bound state of a band-nesting region), use a larger E, e.g. 2.
+
 Prints the table and writes OUT.dat: dE (eV, shell mean), transitions in the shell, then one column
 per state (mean weight per transition, normalized to the state's largest shell).
 """
 import glob, re, sys
 import numpy as np
 
-if len(sys.argv) not in (4, 5):
+opts = [a for a in sys.argv[1:] if a.startswith('--emax=')]
+args = [a for a in sys.argv[1:] if not a.startswith('--emax=')]
+if len(args) not in (3, 4):
     sys.exit(__doc__)
-prefix, gap, out = sys.argv[1], float(sys.argv[2]), sys.argv[3]
-report = sys.argv[4] if len(sys.argv) == 5 else None
-EMAX = 0.8          # eV above the gap: shells beyond are not printed (other valleys)
+prefix, gap, out = args[0], float(args[1]), args[2]
+report = args[3] if len(args) == 4 else None
+EMAX = float(opts[-1].split('=')[1]) if opts else 0.8   # eV above the gap: shells beyond are not listed
 SHELL = 0.002       # eV: transitions closer than this in energy are one shell
 
 def numbers(f):

@@ -24,7 +24,9 @@
 # 1. BSE with its eigenvectors (bse.in has WRbsWF), reading the screening in prod/w/;
 # 2. ypp: the weight of every transition in the lowest states (ypp.in);
 # 3. exc_kweights.py: weight per ring of k points around K -> kweights.txt, kweights.dat
-#    (plot: plot_exc_kweights.py).
+#    (plot: plot_exc_kweights.py). KW=<name> writes <name>.txt/.dat instead (keeps earlier tables);
+#    EMAX=<eV> lists shells up to that energy above the gap (default 0.8), e.g. for higher excitons:
+#    KW=kweights_high EMAX=2 sbatch .../bse_wf.sh   (with the States of ypp.in set to those excitons)
 # Files: databases in prod/bse/, reports r-bse_* and outputs o-bse.* here, yambo's logs in prod/LOG/.
 # ypp must be told the RIM of the BSE (RandQpts, RandGvec in ypp.in): if they differ from the BSE
 # report the job stops after the BSE; fix ypp.in and resubmit (the BSE is kept).
@@ -73,4 +75,5 @@ ls o-bse.exc_qpt1_weights_at_* >/dev/null 2>&1 || { echo "!!! ypp wrote no weigh
 
 # 3. radial profiles
 GAP=$(awk '/lowest transition energy of the window/{v=$NF} END{print v}' $REP)
-python3 $YSRC/sbin/chi_tools/exc_kweights.py o-bse $GAP kweights.dat $REP | tee kweights.txt
+KW=${KW:-kweights}
+python3 $YSRC/sbin/chi_tools/exc_kweights.py o-bse $GAP $KW.dat $REP ${EMAX:+--emax=$EMAX} | tee $KW.txt
