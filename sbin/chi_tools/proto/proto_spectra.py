@@ -7,7 +7,7 @@
 # Authors: Adolfo Partida, with AI assistance (Claude Code)
 #
 """
-proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8] [--g3d=N1,N2,...]
+proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8] [--g3d=N1,N2,...] [--xfull]
 
 Spectra of the kernel models of proto_kernels.py on one prototype dump (BSEChiOut= "nqs-res" export
 with YAMBO_CHI_PROTO_DUMP, see proto_io.py), for figures: the TDA BSE of the dump, the static
@@ -30,6 +30,9 @@ states of each model, as proto_kernels.py does: E (gap - E, strength / reference
 The pole form is compared with its own reference: the BSE with the exchange on the same NGP in-plane G.
 --ngp=N: in-plane G of the pole form (default 7, as proto_kernels.py); it must close a star of G
 (hexagonal: 7, 13, 19, 31, 37, ...): the run stops otherwise, and lists the closed sizes available.
+--xfull: the pole-form Casida takes the exchange v on all the dump's G (as the BSE of column 2) instead of
+the NGP G of the kernel; columns 11-12 are then compared with the full BSE (f_xc itself holds no v: it is
+chi0^-1 - P^-1 with P the exchange-free response). Column 10 stays the NGP-G reference.
 --npoles=a,b: the two pole counts of columns 11-12. The exchange of the BSE written from the dump's
 vertices on all its G is compared with the dump's own exchange (a check of the formula used here).
 """
@@ -53,6 +56,9 @@ def main():
     ngp = int(opts.get('ngp', NGP))
     npoles = tuple(int(x) for x in opts.get('npoles', ','.join(map(str, NPOLES))).split(','))
     g3d = [int(x) for x in opts['g3d'].split(',')] if 'g3d' in opts else []
+    xfull = '--xfull' in sys.argv[1:]
+    if any(a.startswith('--') and '=' not in a and a != '--xfull' for a in sys.argv[1:]):
+        sys.exit(__doc__)
     if len(npoles) != 2:
         sys.exit('--npoles takes two counts, e.g. --npoles=8,16')
     t0 = time.time()
@@ -196,12 +202,15 @@ def main():
         Kbg = K0 - (Ck / (w0 - wk)[None, :]) @ Ck.conj().T
         n = D.n
         Hp = np.zeros((n + npole, n + npole), complex)
-        Hp[:n, :n] = np.diag(D.E) + X7 + Kbg
+        Hp[:n, :n] = np.diag(D.E) + (D.X if xfull else X7) + Kbg
         Hp[:n, n:] = Ck
         Hp[n:, :n] = Ck.conj().T
         Hp[n:, n:] = np.diag(wk)
         E, A, f = states(Hp, np.concatenate([D.dip, np.zeros(npole)]), np.concatenate([D.s, np.ones(npole)]))
-        add(f'pole form, {npole} poles', E, f, f7)
+        if xfull:
+            add(f'pole form, {npole} poles, v on all G', E, f, f_ref)
+        else:
+            add(f'pole form, {npole} poles', E, f, f7)
 
     # 6. the BSE with the exchange on all in-plane G of the dump (the limit of the pole form's reference)
     Bi = D.d[Gin][:, None] * (D.v[Gin] * D.s[None, :])
