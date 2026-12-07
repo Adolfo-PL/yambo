@@ -7,7 +7,7 @@
 # Authors: Adolfo Partida, with AI assistance (Claude Code)
 #
 """
-proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8]
+proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8] [--g3d=N1,N2,...]
 
 Spectra of the kernel models of proto_kernels.py on one prototype dump (BSEChiOut= "nqs-res" export
 with YAMBO_CHI_PROTO_DUMP, see proto_io.py), for figures: the TDA BSE of the dump, the static
@@ -22,6 +22,9 @@ the same units for all (proto_io.spectrum); the header names the columns. The la
   8 swin, Casida on its window only  9 bare window model (what swin reproduces)
   10 BSE with the exchange on the NGP G of the pole form  11-12 pole form, NPOLES poles (default 4, 8)
   13 BSE with the exchange on all in-plane G of the dump
+  14, 15, ... with --g3d: BSE with the exchange on the first N1, N2, ... 3D G of the dump (in-plane and
+  out-of-plane), each N raised to the next closed shell of |G|; the last of them uses all the dump's G
+  if N >= its size (that one is the BSE of column 2)
 (a model that cannot be built, e.g. swin without a full-rank window, gets a zero column). Prints the lowest bright
 states of each model, as proto_kernels.py does: E (gap - E, strength / reference lowest bright).
 The pole form is compared with its own reference: the BSE with the exchange on the same NGP in-plane G.
@@ -43,12 +46,13 @@ NPOLES = (4, 8)
 def main():
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    if len(args) not in (2, 3) or set(opts) - {'ngp', 'npoles'}:
+    if len(args) not in (2, 3) or set(opts) - {'ngp', 'npoles', 'g3d'}:
         sys.exit(__doc__)
     dump, out = args[0], args[1]
     eta = float(args[2]) if len(args) == 3 else 0.05
     ngp = int(opts.get('ngp', NGP))
     npoles = tuple(int(x) for x in opts.get('npoles', ','.join(map(str, NPOLES))).split(','))
+    g3d = [int(x) for x in opts['g3d'].split(',')] if 'g3d' in opts else []
     if len(npoles) != 2:
         sys.exit('--npoles takes two counts, e.g. --npoles=8,16')
     t0 = time.time()
@@ -205,6 +209,20 @@ def main():
     E, A, f = states(np.diag(D.E) + Xi + D.W, D.dip, D.s)
     add(f'BSE, exchange on all {len(Gin)} in-plane G', E, f, f_ref)
     del Bi, Xi
+
+    # 7. --g3d: the BSE with the exchange on the first N 3D G (how fast the out-of-plane exchange converges)
+    if g3d:
+        gn3 = np.linalg.norm(D.g, axis=1)
+        closed3 = [k for k in range(1, D.ng + 1) if k == D.ng or gn3[k] - gn3[k - 1] > 1e-4 * max(gn3[k], 1e-12)]
+        for n in g3d:
+            m = next((k for k in closed3 if k >= n), D.ng)
+            B3 = D.d[:m, None] * (D.v[:m] * D.s[None, :])
+            X3 = D.c * (B3[1:].conj().T @ B3[1:]) * 27.211386
+            nin = int((abs(D.g[:m, 2]) < 1e-5).sum())
+            E, A, f = states(np.diag(D.E) + X3 + D.W, D.dip, D.s)
+            print(f'  (--g3d {n}: first {m} G (closed shell), {nin} in-plane, {m - nin} out-of-plane)')
+            add(f'BSE, exchange on first {m} 3D G', E, f, f_ref)
+            del B3, X3
 
     w = np.arange(max(0.0, D.gap - 1.2), D.gap + 1.2, 0.002)
     data = np.column_stack([w] + [spectrum(E, f, w, eta) for E, f in cols])
