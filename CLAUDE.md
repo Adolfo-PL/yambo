@@ -19,7 +19,11 @@ chain is `exact_kernel.sh`, with `STAGE=` options; GW: `gw_converge.sh`, `gw_run
 
 ## Git
 
-- Work and push only on `claude/nbd-file-generation-path-yidcr2`: `git push -u origin claude/nbd-file-generation-path-yidcr2`,
+- Branches: `dev/adolfo` holds all the work (experiments included); `main` holds only the published features
+  (kernel export, TDDFT with the exported kernel, BSEWWind, their tests and the input reference), built on
+  upstream Yambo and fed from `dev/adolfo` by one pull request per feature. Old branches are kept as
+  `archive/*` tags.
+- Work and push only on `dev/adolfo`: `git push -u origin dev/adolfo`,
   retrying network failures after 2, 4, 8 and 16 s. If the push is rejected as divergent (another session
   pushes to the same branch), `git pull --no-rebase --no-edit` and push again.
 - No pull requests unless the user asks.
