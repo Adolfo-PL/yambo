@@ -12,11 +12,17 @@ Ideas and checks set aside on purpose, to come back to. Each line says what, why
   accuracy (poles). Consistency of window BSE -> `exc` -> Casida with fxc(w) checked to 2e-5 on the
   theory branch's test system. Not yet run: an `exc` export on 48x48 at all (coupled BSE, 4608 rows,
   one solve per frequency). First step: q = 0 export with and without the window, plus the Casida check.
-- **Pole form with out-of-plane G.** On WS2 48x48, 7 in-plane G + 16 poles reproduce their reference
-  (BSE with the exchange on the same 7 G) to about 1 meV for the 1s, 2s and two more bright states, but
-  that reference binds the 1s 30 meV more than the full BSE: the out-of-plane exchange (G_z != 0) is
-  missing; in-plane G beyond 7 change it by 0.6 meV only. `proto_spectra.py --g3d` measures how fast the
-  3D exchange converges; next: a pole form on a 3D basis below the pair-density rank (175).
+- **Pole form: next steps** (result, WS2 48x48, q = 0, TDA, DFT energies, Python prototype on the
+  exported BSE matrix: f_xc on 19 in-plane G with 16 poles, the exchange v on all 1211 G, background
+  frequency self-consistent, reproduces the full BSE's 1s within 0.7 meV and the 2s and next two bright
+  states within 3 meV; `proto_spectra.py --ngp=19 --npoles=16,32 --xfull --w0sc`). Found on the way: the
+  exchange needs hundreds of 3D G (1s: -31 meV with 21 G, -6 with 181, -0.8 with 609; `--g3d`), more than
+  an exact kernel can hold (rank 175), hence v on all G and f_xc on few G; f_xc on 7 G leaves the 1s
+  15 meV high, 13 G 2.5 meV, 19 G 0.7 meV; 31 G needs 32 poles and turns erratic. Open:
+  - finite q (the trion code needs f_xc(q)), and QP energies (`k_48x48/QP`);
+  - above about 1.8 eV the pole form leaves the BSE (the poles describe the bound excitons);
+  - an export of the pole form in Yambo (f_bg plus the poles per q) instead of the Python prototype;
+  - poles built from a window BSE (item above).
 - **Kernel export with MPI.** `K_Chi_export.F` stops on more than one MPI task: it needs the whole BSE
   matrix and all pair functions on one task. Possible via `K_stored_in_a_big_matrix` plus a reduction of
   the vertices; for now q ranges are split over one-node jobs (`nqs_allq.sh`, `J=`).
