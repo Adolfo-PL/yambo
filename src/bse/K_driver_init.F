@@ -12,6 +12,7 @@ subroutine K_driver_init(what,iq,Ken,Xk)
  use parser_m,     ONLY:parser
  use parallel_m,   ONLY:PARALLEL_default_mode
  use stderr,       ONLY:STRING_match
+ use com,          ONLY:msg
  use BS_solvers,   ONLY:BSS_mode,BSS_slepc_matrix_format,BSS_uses_DbGd,&
 &                       BSS_slepc_double_grp,run_Slepc,BSS_mode,       &
 &                       l_abs_prop_chi_bse,l_eels_can_be_computed,l_eels_from_inversion
@@ -47,7 +48,19 @@ subroutine K_driver_init(what,iq,Ken,Xk)
  BS_res_ares_n_mat=1
  !
  ! default mode
- if(STRING_match(BSE_L_kind,"default")) BSE_L_kind="default-bar"
+ if (iq==1) then
+   ! Default is Lbar for optical absorption. Consequences:
+   ! 1. No LT splitting in 3D (use 'Lkind= full' for that)
+   ! 2. BSE Hamiltonian fully symmetric (no nonanalytic term)
+   if(STRING_match(BSE_L_kind,"default")) BSE_L_kind="default-bar"
+ endif
+ !
+ if (iq/=1) then
+   ! Default is Lfull as Lbar is NOT defined and gives WRONG results
+   ! BSE Hamiltonian is fully symmetric with Lfull
+   if(STRING_match(BSE_L_kind,"default")) BSE_L_kind="default-full"
+   if(STRING_match(BSE_L_kind,"bar")) call warning("Lbar not defined at q/=0")
+ endif
  !
  if (l_col_cut.and.what=="init") then
    ! We are here in 0D, 1D or 2D
@@ -144,6 +157,15 @@ subroutine K_driver_init(what,iq,Ken,Xk)
  if (l_flag)        l_BS_ares_from_res=.FALSE.
  !
  if (iq/=1.and.i_time_rev==0.and.i_space_inv==0 )  l_BS_ares_from_res=.FALSE.
+ ! Coupling at finite q: the anti-resonant transitions are built explicitly. Derived from the
+ ! resonant ones, the coupling block (rho_t(q+G) rho_t'(q-G) v(q+G), mirrored as a symmetric
+ ! matrix) is exact only at q=0: against the G-space RPA with local fields (BSKmod= "Hartree",
+ ! monolayer hBN, 29 G) the explicit BSE agrees to 1E-4 at finite q, the derived one is off
+ ! by 3-7%. At q=0 the derived blocks are the exact ones (6E-5).
+ if (iq/=1.and.BS_K_coupling.and.l_BS_ares_from_res) then
+   l_BS_ares_from_res=.FALSE.
+   if (what=="loop-init") call msg('r','[BSK] finite q with coupling: explicit anti-resonant transitions')
+ endif
  if (l_BS_photolum)                                l_BS_ares_from_res=.FALSE.
  if (l_BS_magnons.and.n_sp_pol==2)                 l_BS_ares_from_res=.FALSE.
  ! The next line is to switch off sections of the code due to the calculation
@@ -161,8 +183,10 @@ subroutine K_driver_init(what,iq,Ken,Xk)
  !
  ! BSE_L_kind check
  !==============
- if (.not.STRING_match(BSE_L_kind,"bar").and..not.STRING_match(BSE_L_kind,"full")) &
- & call error('set Lkind = DEFAULT or BAR or FULL')
+ if    (.not.STRING_match(BSE_L_kind,"bar") &
+ & .and..not.STRING_match(BSE_L_kind,"full") &
+ & .and..not.STRING_match(BSE_L_kind,"tilde")) &
+ & call error('set Lkind = DEFAULT or BAR or FULL or TILDE')
  !
  BS_K_is_ALDA=l_alda_fxc
  if (l_alda_fxc) then
