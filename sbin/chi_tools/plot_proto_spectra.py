@@ -10,7 +10,8 @@
 plot_proto_spectra.py -- spectra of the kernel models from proto_spectra.dat (jobs/proto_k.sh).
 Columns of the .dat (fixed): 1 w, 2 BSE, 3 static Nanoquanta, 4-6 window 0.5/0.75/1.0 eV,
 7 swin on all transitions, 8 swin on its window only, 9 bare window model (what swin reproduces),
-10 BSE with the exchange on the 7 G of the pole form, 11-12 pole form with 4 and 8 poles.
+10 BSE with the exchange on the NGP G of the pole form (--ngp), 11-12 pole form (--npoles, default 4 and 8),
+13 BSE with the exchange on all in-plane G of the dump.
 All columns are in the same (arbitrary) units, so heights compare directly. The pole form must be
 compared with column 10 (its own reference), the other models with column 2.
 Everything you may want to change is in the SETTINGS block below.

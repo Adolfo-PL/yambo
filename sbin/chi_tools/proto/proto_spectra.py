@@ -7,7 +7,7 @@
 # Authors: Adolfo Partida, with AI assistance (Claude Code)
 #
 """
-proto_spectra.py DUMP OUT.dat [ETA]
+proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8]
 
 Spectra of the kernel models of proto_kernels.py on one prototype dump (BSEChiOut= "nqs-res" export
 with YAMBO_CHI_PROTO_DUMP, see proto_io.py), for figures: the TDA BSE of the dump, the static
@@ -20,10 +20,15 @@ Writes OUT.dat: w [eV], then one column per model, Lorentzian-broadened (ETA, de
 the same units for all (proto_io.spectrum); the header names the columns. The layout is fixed:
   1 w  2 BSE  3 static Nanoquanta  4-6 window 0.5/0.75/1.0 eV  7 swin on all transitions
   8 swin, Casida on its window only  9 bare window model (what swin reproduces)
-  10 BSE with the exchange on the 7 G of the pole form  11-12 pole form, 4 and 8 poles
+  10 BSE with the exchange on the NGP G of the pole form  11-12 pole form, NPOLES poles (default 4, 8)
+  13 BSE with the exchange on all in-plane G of the dump
 (a model that cannot be built, e.g. swin without a full-rank window, gets a zero column). Prints the lowest bright
 states of each model, as proto_kernels.py does: E (gap - E, strength / reference lowest bright).
-The pole form is compared with its own reference: the BSE with the exchange on the same 7 in-plane G.
+The pole form is compared with its own reference: the BSE with the exchange on the same NGP in-plane G.
+--ngp=N: in-plane G of the pole form (default 7, as proto_kernels.py); it must close a star of G
+(hexagonal: 7, 13, 19, 31, 37, ...): the run stops otherwise, and lists the closed sizes available.
+--npoles=a,b: the two pole counts of columns 11-12. The exchange of the BSE written from the dump's
+vertices on all its G is compared with the dump's own exchange (a check of the formula used here).
 """
 import sys, time
 import numpy as np
@@ -36,10 +41,16 @@ NPOLES = (4, 8)
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
+    opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    if len(args) not in (2, 3) or set(opts) - {'ngp', 'npoles'}:
         sys.exit(__doc__)
-    dump, out = sys.argv[1], sys.argv[2]
-    eta = float(sys.argv[3]) if len(sys.argv) == 4 else 0.05
+    dump, out = args[0], args[1]
+    eta = float(args[2]) if len(args) == 3 else 0.05
+    ngp = int(opts.get('ngp', NGP))
+    npoles = tuple(int(x) for x in opts.get('npoles', ','.join(map(str, NPOLES))).split(','))
+    if len(npoles) != 2:
+        sys.exit('--npoles takes two counts, e.g. --npoles=8,16')
     t0 = time.time()
     D = Dump(dump)
     print(f'{dump}: transitions {D.n}, G {D.ng}, gap {D.gap:.4f} eV  ({time.time() - t0:.0f} s)')
@@ -106,16 +117,28 @@ def main():
 
     # 5. pole form of the exact kernel on NGP in-plane G (proto_kernels.poles, background at w0 = E_1s)
     t1 = time.time()
-    G = np.flatnonzero(abs(D.g[:, 2]) < 1e-5)[:NGP]
+    Gin = np.flatnonzero(abs(D.g[:, 2]) < 1e-5)                  # in-plane G of the dump, by |G|
+    gn = np.linalg.norm(D.g[Gin], axis=1)
+    closed = [k for k in range(1, len(Gin) + 1) if k == len(Gin) or gn[k] - gn[k - 1] > 1e-4 * max(gn[k], 1e-12)]
+    print(f'  (in-plane G in the dump: {len(Gin)}; closed stars at {closed[:12]}{" ..." if len(closed) > 12 else ""})')
+    if ngp not in closed:
+        sys.exit(f'!!! --ngp={ngp} does not close a star of in-plane G (or exceeds the {len(Gin)} in the dump): use one of {closed}')
+    G = Gin[:ngp]
     if G[0] != 0:
         raise ValueError('G=0 is not the first G of the dump')
+    # check of the exchange formula: c sum_{G != 0} conj(d v s) (d v s) on all G = the dump's exchange
+    Ball = D.d[:, None] * (D.v * D.s[None, :])
+    Xall = D.c * (Ball[1:].conj().T @ Ball[1:]) * 27.211386
+    print(f'  (exchange from the vertices on all {D.ng} G vs the dump exchange: |dX|/|X| = '
+          f'{np.linalg.norm(Xall - D.X) / np.linalg.norm(D.X):.2e})')
+    del Ball, Xall
     Bd = D.d[G][:, None] * (D.v[G] * D.s[None, :])
     c = D.c * 27.211386
     X7 = D.c * (Bd[1:].conj().T @ Bd[1:]) * 27.211386
     Er, Ar, fr = states(np.diag(D.E) + X7 + D.W, D.dip, D.s)
     i0 = np.flatnonzero(fr > 0.01 * fr.max())[0]
     f7 = fr[i0]
-    add(f'BSE, exchange on {NGP} G', Er, fr, f7)
+    add(f'BSE, exchange on {ngp} G', Er, fr, f7)
     ew, Aw = np.linalg.eigh(np.diag(D.E) + D.W)
     a = Bd @ Aw
 
@@ -159,7 +182,7 @@ def main():
     f0 = np.linalg.inv(chi0(w0)) - np.linalg.inv(Pt(w0))
     K0 = c * Bd.conj().T @ f0 @ Bd
     order = np.argsort(-wt * below)
-    for npole in NPOLES:
+    for npole in npoles:
         if npole > below.sum():
             print(f'  (poles: only {below.sum()} below the gap: the {npole}-pole column is zero)')
             cols.append((np.array([0.0]), np.array([0.0]))); names.append(f'pole_form_{npole}_none')
@@ -175,6 +198,13 @@ def main():
         Hp[n:, n:] = np.diag(wk)
         E, A, f = states(Hp, np.concatenate([D.dip, np.zeros(npole)]), np.concatenate([D.s, np.ones(npole)]))
         add(f'pole form, {npole} poles', E, f, f7)
+
+    # 6. the BSE with the exchange on all in-plane G of the dump (the limit of the pole form's reference)
+    Bi = D.d[Gin][:, None] * (D.v[Gin] * D.s[None, :])
+    Xi = D.c * (Bi[1:].conj().T @ Bi[1:]) * 27.211386
+    E, A, f = states(np.diag(D.E) + Xi + D.W, D.dip, D.s)
+    add(f'BSE, exchange on all {len(Gin)} in-plane G', E, f, f_ref)
+    del Bi, Xi
 
     w = np.arange(max(0.0, D.gap - 1.2), D.gap + 1.2, 0.002)
     data = np.column_stack([w] + [spectrum(E, f, w, eta) for E, f in cols])
