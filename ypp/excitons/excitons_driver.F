@@ -63,7 +63,8 @@ subroutine excitons_driver(k,Xk,en,Xen,q)
  !
  ! Sort energies and write to output
  !===================================
- if (l_sort) call excitons_sort_and_report(iq,BS_R_right,BS_E,BS_E_SOC_corr=BS_E_SOC_corr)
+ ! also with the amplitudes: that run reads the input (RandQpts/RandGvec of a RIM BSE), sort mode does not
+ if (l_sort.or.l_amplitude) call excitons_sort_and_report(iq,BS_R_right,BS_E,BS_E_SOC_corr=BS_E_SOC_corr)
  !
 #if defined _YPP_RT
  if (.not.l_RT_abs) then
