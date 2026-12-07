@@ -13,7 +13,7 @@ subroutine INIT_ypp_load(defs)
  use wave_func,     ONLY:wf_ng
  use LIVE_t,        ONLY:nhash
  use D_lattice,     ONLY:Tel,Bose_Temp
- use R_lattice,     ONLY:BZ_FineGd_mode
+ use R_lattice,     ONLY:BZ_FineGd_mode,RIM_ng,RIM_n_rand_pts
  use electrons,     ONLY:n_spinor
  use interpolate,   ONLY:INTERP_shell_factor,INTERP_mode,NN_n_of_nearest
  use YPPm,          ONLY:E_field,alat_used_for_output,B_field,B_psi,B_theta,BANDS_bands,BANDS_path,&
@@ -263,6 +263,13 @@ subroutine INIT_ypp_load(defs)
 #endif
  call it(defs,'WFMult', 'Multiplication factor to the excitonic wavefunction',WF_multiplier,verb_level=V_general)
  call it(defs,'BSQindex','Q-Index of the BS state(s)',BSiq,protect=.not.BSiq_via_command_line)
+ !
+ ! RIM of the BSE that wrote ndb.BS_diago (its header checks them, variables_BS.F): give the
+ ! closed-shell count of its report, e.g. "Coulombian RL components" of ndb.RIM (no shell closure here)
+ call it(defs,'RandQpts','[RIM] Random q-points of the BSE (must match ndb.BS_diago)',RIM_n_rand_pts,&
+&        verb_level=V_RL)
+ call it(defs,'RandGvec','[RIM] RL components of the BSE (must match ndb.BS_diago)',RIM_ng,G_unit,&
+&        verb_level=V_RL)
  !
 #if defined _YPP_SC
  call it('f',defs,'PhaseTrick','[MAG] Phase trick for a better diagonalization')
