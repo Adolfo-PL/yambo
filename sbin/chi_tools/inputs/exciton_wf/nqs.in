@@ -1,0 +1,40 @@
+optics
+bse
+bss
+rim_cut
+rim_w
+RandGvecW= 15 RL
+BSKmod= "SEX"
+BSEmod= "resonant"
+BSENGexx= 1200 RL
+BSENGBlk= 3 Ry
+BSSmod= "d"
+BSEChiOut= "nqs-res"
+BSENGfxc= 1200 RL
+K_Threads= 48
+DIP_Threads= 48
+
+CUTGeo= "slab z"
+RandQpts= 1000000
+RandGvec= 100 RL
+
+% BSEQptR
+ 1 | 1 |
+%
+% DipBands
+ 1 | 100 |
+%
+% BSEBands
+ 13 | 14 |
+%
+% BEnRange
+ 0 | 2.914 | eV
+%
+% BDmRange
+ 0.05 | 0.05 | eV
+%
+BEnSteps= 1500
+% BLongDir
+ 1.0 | 0.0 | 0.0 |
+%
+BSEprop= "abs"
