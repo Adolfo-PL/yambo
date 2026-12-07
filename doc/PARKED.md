@@ -1,0 +1,39 @@
+<!-- License-Identifier: GPL. Copyright (C) 2026 Adolfo Partida. Authors: Adolfo Partida, with AI assistance (Claude Code). -->
+
+# Parked items
+
+Ideas and checks set aside on purpose, to come back to. Each line says what, why, and what exists.
+
+## Kernels
+
+- **Exact kernel from a window BSE, then the pole form** (pinned Dec 2026). The kernel export with
+  `BSEWWind` (e.g. 0.75 eV) gives the exact kernel of the window BSE: 99.5% of the 1s binding and the 2s
+  kept on WS2 48x48, W part about 7x cheaper. The pole form built from it would combine cost (window) and
+  accuracy (poles). Consistency of window BSE -> `exc` -> Casida with fxc(w) checked to 2e-5 on the
+  theory branch's test system. Not yet run: an `exc` export on 48x48 at all (coupled BSE, 4608 rows,
+  one solve per frequency). First step: q = 0 export with and without the window, plus the Casida check.
+- **Pole form with out-of-plane G.** On WS2 48x48, 7 in-plane G + 16 poles reproduce their reference
+  (BSE with the exchange on the same 7 G) to about 1 meV for the 1s, 2s and two more bright states, but
+  that reference binds the 1s 30 meV more than the full BSE: the out-of-plane exchange (G_z != 0) is
+  missing; in-plane G beyond 7 change it by 0.6 meV only. `proto_spectra.py --g3d` measures how fast the
+  3D exchange converges; next: a pole form on a 3D basis below the pair-density rank (175).
+- **Kernel export with MPI.** `K_Chi_export.F` stops on more than one MPI task: it needs the whole BSE
+  matrix and all pair functions on one task. Possible via `K_stored_in_a_big_matrix` plus a reduction of
+  the vertices; for now q ranges are split over one-node jobs (`nqs_allq.sh`, `J=`).
+- **Window model with several windows** (around the transitions of each target exciton). Counted on
+  WS2 48x48: the 2 eV excitons are made of about 900 transitions 0.75-1.2 eV above the gap, so a second
+  window brings back about two thirds of W: little saving. Only worth it for sparse transition regions.
+
+## Calculations
+
+- **QP extras on WS2 48x48** (`k_48x48/QP`, GW 18x18 interpolated): BSE done (1s 2.3404 eV, binding
+  0.488 eV) and static Nanoquanta (90.6%). Window table, prototypes and k-space profiles not collected.
+- **MDR (METHOD=m) summary** of `nqs_exact.sh` (24x24, N-0/BSE): submitted long ago, never reviewed.
+- **Reviewer findings on MDR** (cost of the export, doped gap, basis dependence, CUT=0 file): deferred.
+
+## Physics decisions (with the group)
+
+- **Doped occupations:** DFT vs QP-refilled filling in the doped BSE, the 0.05/0.1 e/cell anomaly
+  (`doc/HANDOFF_doped_occupations.md`); metallic screening of W at small q; static Nanoquanta with
+  Pauli-blocked transitions; `BSEWWind` anchor for doped bands.
+- **SOC for WSe2** (bright/dark ordering, doping into spin-split bands): FR pseudopotentials needed.
