@@ -7,7 +7,7 @@
 # Authors: Adolfo Partida, with AI assistance (Claude Code)
 #
 """
-proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8] [--g3d=N1,N2,...] [--xfull]
+proto_spectra.py DUMP OUT.dat [ETA] [--ngp=N] [--npoles=4,8] [--g3d=N1,N2,...] [--xfull] [--w0sc]
 
 Spectra of the kernel models of proto_kernels.py on one prototype dump (BSEChiOut= "nqs-res" export
 with YAMBO_CHI_PROTO_DUMP, see proto_io.py), for figures: the TDA BSE of the dump, the static
@@ -33,6 +33,9 @@ The pole form is compared with its own reference: the BSE with the exchange on t
 --xfull: the pole-form Casida takes the exchange v on all the dump's G (as the BSE of column 2) instead of
 the NGP G of the kernel; columns 11-12 are then compared with the full BSE (f_xc itself holds no v: it is
 chi0^-1 - P^-1 with P the exchange-free response). Column 10 stays the NGP-G reference.
+--w0sc: the frequency w0 of the pole form's static background is found self-consistently for each pole
+count (the lowest bright state of its Casida equals w0, solved by secant steps; printed), instead of the
+lowest bright state of the NGP-G reference BSE. No BSE energy is used.
 --npoles=a,b: the two pole counts of columns 11-12. The exchange of the BSE written from the dump's
 vertices on all its G is compared with the dump's own exchange (a check of the formula used here).
 """
@@ -57,7 +60,8 @@ def main():
     npoles = tuple(int(x) for x in opts.get('npoles', ','.join(map(str, NPOLES))).split(','))
     g3d = [int(x) for x in opts['g3d'].split(',')] if 'g3d' in opts else []
     xfull = '--xfull' in sys.argv[1:]
-    if any(a.startswith('--') and '=' not in a and a != '--xfull' for a in sys.argv[1:]):
+    w0sc = '--w0sc' in sys.argv[1:]
+    if any(a.startswith('--') and '=' not in a and a not in ('--xfull', '--w0sc') for a in sys.argv[1:]):
         sys.exit(__doc__)
     if len(npoles) != 2:
         sys.exit('--npoles takes two counts, e.g. --npoles=8,16')
@@ -199,18 +203,37 @@ def main():
             continue
         keep = np.sort(order[:npole])
         Ck, wk = C[:, keep], wb[keep]
-        Kbg = K0 - (Ck / (w0 - wk)[None, :]) @ Ck.conj().T
         n = D.n
-        Hp = np.zeros((n + npole, n + npole), complex)
-        Hp[:n, :n] = np.diag(D.E) + (D.X if xfull else X7) + Kbg
-        Hp[:n, n:] = Ck
-        Hp[n:, :n] = Ck.conj().T
-        Hp[n:, n:] = np.diag(wk)
-        E, A, f = states(Hp, np.concatenate([D.dip, np.zeros(npole)]), np.concatenate([D.s, np.ones(npole)]))
+        dipp, sp = np.concatenate([D.dip, np.zeros(npole)]), np.concatenate([D.s, np.ones(npole)])
+
+        def casida(wb0):
+            Kb0 = K0 if wb0 == w0 else c * Bd.conj().T @ (np.linalg.inv(chi0(wb0)) - np.linalg.inv(Pt(wb0))) @ Bd
+            Kbg = Kb0 - (Ck / (wb0 - wk)[None, :]) @ Ck.conj().T
+            Hp = np.zeros((n + npole, n + npole), complex)
+            Hp[:n, :n] = np.diag(D.E) + (D.X if xfull else X7) + 0.5 * (Kbg + Kbg.conj().T)
+            Hp[:n, n:] = Ck
+            Hp[n:, :n] = Ck.conj().T
+            Hp[n:, n:] = np.diag(wk)
+            E, A, f = states(Hp, dipp, sp)
+            return E, f, E[np.flatnonzero(f > 0.01 * f.max())[0]]
+
+        E, f, e1 = casida(w0)
+        tag = ''
+        if w0sc:                                   # secant on g(w0) = e1(w0) - w0 (a fixed-point loop can diverge)
+            xa, ga = w0, e1 - w0
+            xb = e1
+            E, f, e1 = casida(xb); gb = e1 - xb
+            it = 1
+            while abs(gb) > 1e-6 and it < 30 and gb != ga:
+                xa, ga, xb = xb, gb, xb - gb * (xb - xa) / (gb - ga)
+                E, f, e1 = casida(xb); gb = e1 - xb
+                it += 1
+            print(f'  ({npole} poles: self-consistent w0 = {xb:.6f} eV after {it} steps, |1s - w0| = {abs(gb):.1e} eV; start {w0:.4f})')
+            tag = ', w0 self-consistent'
         if xfull:
-            add(f'pole form, {npole} poles, v on all G', E, f, f_ref)
+            add(f'pole form, {npole} poles, v on all G{tag}', E, f, f_ref)
         else:
-            add(f'pole form, {npole} poles', E, f, f7)
+            add(f'pole form, {npole} poles{tag}', E, f, f7)
 
     # 6. the BSE with the exchange on all in-plane G of the dump (the limit of the pole form's reference)
     Bi = D.d[Gin][:, None] * (D.v[Gin] * D.s[None, :])
