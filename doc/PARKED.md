@@ -23,6 +23,13 @@ Ideas and checks set aside on purpose, to come back to. Each line says what, why
   - above about 1.8 eV the pole form leaves the BSE (the poles describe the bound excitons);
   - an export of the pole form in Yambo (f_bg plus the poles per q) instead of the Python prototype;
   - poles built from a window BSE (item above).
+- **Static Nanoquanta: closed** (Dec 2026, WS2 48x48, `proto_kernels.py static`). Share of each BSE
+  bright state inside the row space of the pair densities (rank 175 of 2304), the only part a static
+  two-point kernel acts on: 1s 0.83, 2s 0.10, the next two 0.08 and 0.07. The rest of the 2s feels no
+  attraction and stays at the gap: no static two-point kernel can make it. Energy-weighted fits (weights
+  ((E_t - w)/(gap - w))^-p) tune the 1s (w = 0, p = 4: 1.3367 eV vs 1.3365) but put a false bright state
+  at 1.786 eV (height 0.47, the 2s has 0.15); w = E_1s overbinds; w near the gap breaks down (states at
+  -21 to -1558 eV). Nothing left to try in this direction; the pole form replaces it.
 - **Kernel export with MPI.** `K_Chi_export.F` stops on more than one MPI task: it needs the whole BSE
   matrix and all pair functions on one task. Possible via `K_stored_in_a_big_matrix` plus a reduction of
   the vertices; for now q ranges are split over one-node jobs (`nqs_allq.sh`, `J=`).
