@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+#
+# License-Identifier: GPL
+#
+# Copyright (C) 2026 Adolfo Partida
+#
+# Authors: Adolfo Partida, with AI assistance (Claude Code)
+#
+"""
+proto_spectra.py DUMP OUT.dat [ETA]
+
+Spectra of the kernel models of proto_kernels.py on one prototype dump (BSEChiOut= "nqs-res" export
+with YAMBO_CHI_PROTO_DUMP, see proto_io.py), for figures: the TDA BSE of the dump, the static
+Nanoquanta kernel, the window model of W (as BSEWWind), the window-fitted static kernel (swin) and the
+pole form of the exact kernel. The model matrices are those of proto_kernels.py (same formulas, its
+functions only print, so the few lines that build each matrix are repeated here); proto_io.py and
+proto_kernels.py are imported unchanged (they live in the same folder).
+
+Writes OUT.dat: w [eV], then one column per model, Lorentzian-broadened (ETA, default 0.05 eV) with
+the same units for all (proto_io.spectrum); the header names the columns. The layout is fixed:
+  1 w  2 BSE  3 static Nanoquanta  4-6 window 0.5/0.75/1.0 eV  7 swin on all transitions
+  8 swin, Casida on its window only  9 bare window model (what swin reproduces)
+  10 BSE with the exchange on the 7 G of the pole form  11-12 pole form, 4 and 8 poles
+(a model that cannot be built, e.g. swin without a full-rank window, gets a zero column). Prints the lowest bright
+states of each model, as proto_kernels.py does: E (gap - E, strength / reference lowest bright).
+The pole form is compared with its own reference: the BSE with the exchange on the same 7 in-plane G.
+"""
+import sys, time
+import numpy as np
+from proto_io import Dump, states, spectrum
+from proto_kernels import report, window_W, NGP, SV_TOL
+
+WINDOWS = (0.5, 0.75, 1.0)      # eV: window model of W (BSEWWind, 'cross')
+SWIN = (0.2, 0.3, 0.5, 0.75)    # eV: candidate windows of swin; the largest with full rank is used
+NPOLES = (4, 8)
+
+
+def main():
+    if len(sys.argv) not in (3, 4):
+        sys.exit(__doc__)
+    dump, out = sys.argv[1], sys.argv[2]
+    eta = float(sys.argv[3]) if len(sys.argv) == 4 else 0.05
+    t0 = time.time()
+    D = Dump(dump)
+    print(f'{dump}: transitions {D.n}, G {D.ng}, gap {D.gap:.4f} eV  ({time.time() - t0:.0f} s)')
+    H = np.diag(D.E) + D.X
+    cols, names = [], []
+
+    def add(name, E, f, ref_f, gap=None):
+        report(name, E, f, D.gap if gap is None else gap, ref_f)
+        cols.append((E, f)); names.append(name.replace(' ', '_'))
+
+    # 1. the TDA BSE of the dump (exchange on the dump's G)
+    Eb, Ab, fb = states(D.H0, D.dip, D.s)
+    f_ref = fb[np.flatnonzero(fb > 0.01 * fb.max())[0]]
+    print('lowest bright states: E [eV] (binding gap - E, strength / reference lowest bright)')
+    add('BSE', Eb, fb, f_ref)
+
+    # 2. static Nanoquanta (nqs-res): Kf = P W P, P the projector on the row space of v S
+    B = D.v * D.s[None, :]
+    U, sv, Vh = np.linalg.svd(B, full_matrices=False)
+    r = int((sv > SV_TOL * sv[0]).sum())
+    P = Vh[:r].conj().T @ Vh[:r]
+    E, A, f = states(H + P @ D.W @ P, D.dip, D.s)
+    print(f'  (static Nanoquanta: rank {r} of {D.n})')
+    add('static Nanoquanta', E, f, f_ref)
+    del P
+
+    # 3. window model of W, 'cross' (= BSEWWind): W dropped only between two transitions outside S
+    for dw in WINDOWS:
+        S, Wm, kept = window_W(D, dw, 'cross')
+        E, A, f = states(H + Wm, D.dip, D.s)
+        print(f'  (window {dw} eV: N_S {S.sum()}, W elements kept {kept:.1%})')
+        add(f'window {dw} eV', E, f, f_ref)
+
+    # 4. swin: static kernel fitted on S only, f = (v_S^+)^H W_SS v_S^+; the largest window with full rank
+    best = None
+    for dw in SWIN:
+        S = D.E < D.gap + dw
+        Us, ss, Vs = np.linalg.svd(B[:, S], full_matrices=False)
+        rs = int((ss > SV_TOL * ss[0]).sum())
+        print(f'  (swin candidate {dw} eV: N_S {S.sum()}, rank {rs})')
+        if rs == S.sum():
+            best = (dw, S, Us, ss, Vs, rs)
+    if best is None:                       # keep the column layout fixed: three empty swin columns
+        print('  (swin: no candidate window has full rank: its three columns are zero)')
+        for nm in ('swin_none_all', 'swin_none_S_only', 'bare_window_none'):
+            cols.append((np.array([0.0]), np.array([0.0]))); names.append(nm)
+    else:
+        dw, S, Us, ss, Vs, rs = best
+        Bp = (Vs[:rs].conj().T / ss[:rs][None, :]) @ Us[:, :rs].conj().T
+        Kf = B.conj().T @ (Bp.conj().T @ D.W[np.ix_(S, S)] @ Bp) @ B
+        res = np.linalg.norm(Kf[np.ix_(S, S)] - D.W[np.ix_(S, S)]) / np.linalg.norm(D.W[np.ix_(S, S)])
+        outr = np.linalg.norm(Kf[np.ix_(~S, ~S)]) / np.linalg.norm(D.W[np.ix_(~S, ~S)])
+        print(f'  (swin window {dw} eV: N_S {S.sum()}, residual in S {res:.2e}, |Kf|/|W| outside S {outr:.2e})')
+        E, A, f = states(H + Kf, D.dip, D.s)
+        add(f'swin {dw} eV, all transitions', E, f, f_ref)
+        Sx = np.ix_(S, S)
+        E, A, f = states((H + Kf)[Sx], D.dip[S], D.s[S])
+        add(f'swin {dw} eV, Casida on S only', E, f, f_ref)
+        # the model swin reproduces: W only inside S, the rest independent ('bare')
+        S2, Wm, kept = window_W(D, dw, 'bare')
+        E, A, f = states(H + Wm, D.dip, D.s)
+        add(f'bare window {dw} eV', E, f, f_ref)
+        del Kf
+
+    # 5. pole form of the exact kernel on NGP in-plane G (proto_kernels.poles, background at w0 = E_1s)
+    t1 = time.time()
+    G = np.flatnonzero(abs(D.g[:, 2]) < 1e-5)[:NGP]
+    if G[0] != 0:
+        raise ValueError('G=0 is not the first G of the dump')
+    Bd = D.d[G][:, None] * (D.v[G] * D.s[None, :])
+    c = D.c * 27.211386
+    X7 = D.c * (Bd[1:].conj().T @ Bd[1:]) * 27.211386
+    Er, Ar, fr = states(np.diag(D.E) + X7 + D.W, D.dip, D.s)
+    i0 = np.flatnonzero(fr > 0.01 * fr.max())[0]
+    f7 = fr[i0]
+    add(f'BSE, exchange on {NGP} G', Er, fr, f7)
+    ew, Aw = np.linalg.eigh(np.diag(D.E) + D.W)
+    a = Bd @ Aw
+
+    def Pt(w):
+        return c * (a / (w - ew)[None, :]) @ a.conj().T
+
+    def chi0(w):
+        return c * (Bd / (w - D.E)[None, :]) @ Bd.conj().T
+
+    def npos(w):
+        return int((np.linalg.eigvalsh(Pt(w)) > 0).sum())
+
+    def zeros(lo, hi, out):
+        if npos(lo) == npos(hi):
+            return
+        if hi - lo < 1e-10:
+            out.append(0.5 * (lo + hi))
+            return
+        mid = 0.5 * (lo + hi)
+        zeros(lo, mid, out)
+        zeros(mid, hi, out)
+
+    wz = []
+    edges = ew[ew < D.gap + 0.3]
+    for l in range(len(edges) - 1):
+        g = edges[l + 1] - edges[l]
+        if g > 1e-7:
+            zeros(edges[l] + 1e-9 * max(1, g), edges[l + 1] - 1e-9 * max(1, g), wz)
+    C, wb = [], []
+    for w in wz:
+        mu, x = np.linalg.eigh(Pt(w))
+        x = x[:, np.argmin(abs(mu))]
+        dmu = -c * (abs(x.conj() @ a) ** 2 / (w - ew) ** 2).sum()
+        C.append(np.sqrt(c / abs(dmu)) * (Bd.conj().T @ x))
+        wb.append(w)
+    C, wb = np.array(C).T.reshape(D.n, -1), np.array(wb)
+    wt = np.linalg.norm(C, axis=0) ** 2
+    below = wb < D.gap
+    print(f'  (poles: {len(wb)} zeros of P below gap+0.3, {below.sum()} below the gap; {time.time() - t1:.0f} s)')
+    w0 = Er[i0]
+    f0 = np.linalg.inv(chi0(w0)) - np.linalg.inv(Pt(w0))
+    K0 = c * Bd.conj().T @ f0 @ Bd
+    order = np.argsort(-wt * below)
+    for npole in NPOLES:
+        if npole > below.sum():
+            print(f'  (poles: only {below.sum()} below the gap: the {npole}-pole column is zero)')
+            cols.append((np.array([0.0]), np.array([0.0]))); names.append(f'pole_form_{npole}_none')
+            continue
+        keep = np.sort(order[:npole])
+        Ck, wk = C[:, keep], wb[keep]
+        Kbg = K0 - (Ck / (w0 - wk)[None, :]) @ Ck.conj().T
+        n = D.n
+        Hp = np.zeros((n + npole, n + npole), complex)
+        Hp[:n, :n] = np.diag(D.E) + X7 + Kbg
+        Hp[:n, n:] = Ck
+        Hp[n:, :n] = Ck.conj().T
+        Hp[n:, n:] = np.diag(wk)
+        E, A, f = states(Hp, np.concatenate([D.dip, np.zeros(npole)]), np.concatenate([D.s, np.ones(npole)]))
+        add(f'pole form, {npole} poles', E, f, f7)
+
+    w = np.arange(max(0.0, D.gap - 1.2), D.gap + 1.2, 0.002)
+    data = np.column_stack([w] + [spectrum(E, f, w, eta) for E, f in cols])
+    hdr = (f'{dump}: transitions {D.n}, G {D.ng}, gap {D.gap:.6f} eV, broadening {eta} eV\n'
+           + 'columns: 1 w_eV  ' + '  '.join(f'{i + 2} {nm}' for i, nm in enumerate(names)))
+    np.savetxt(out, data, fmt='%.6e', header=hdr)
+    print(f'wrote {out} ({len(names)} spectra), {time.time() - t0:.0f} s in total')
+
+
+if __name__ == '__main__':
+    main()
