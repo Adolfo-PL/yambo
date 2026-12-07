@@ -37,6 +37,21 @@ Ideas and checks set aside on purpose, to come back to. Each line says what, why
   WS2 48x48: the 2 eV excitons are made of about 900 transitions 0.75-1.2 eV above the gap, so a second
   window brings back about two thirds of W: little saving. Only worth it for sparse transition regions.
 
+## Code
+
+- **`l_BS_ares_from_res` reset in `K_driver_init.F` (found Dec 2026, from reading the code, not run).**
+  Commit `83dbcc2a9` added `l_BS_ares_from_res=.TRUE.` at the start of the "Is ARES derivable from RES?"
+  block (`src/bse/K_driver_init.F:202`). `K_driver` calls `K_driver_init` once with `"init"` (q = 1) and
+  then once per q with `"loop-init"` (`src/bse/K_driver.F:60`, `:137`). The `"loop-init"` calls return at
+  line 229, before the SLEPc block, where SLEPc with `BSS_slepc_matrix_format= "shell"` and coupling sets
+  `l_BS_ares_from_res=.FALSE.` (unless `ImposeSymm`) and `BSS_slepc_double_grp` (lines 318-326). Stock
+  5.3 keeps that `.FALSE.` through the q loop (no reset; `main` `K_driver_init.F:143-160`, `:254`). With
+  the reset, each `"loop-init"` call sets it back to `.TRUE.`, so that case gets `BS_n_eh_spaces=1`
+  instead of 2 while `BSS_slepc_double_grp` stays `.FALSE.`. Affects only SLEPc shell runs with coupling
+  (the fork's runs use `BSSmod= "d"`). The reset is not needed by the finite-q rule (q only increases in
+  the loop). `port/fixes` (commit `285ffcdae`) ports the finite-q rule without the reset line; to do on
+  dev: delete line 202 and check one coupled SLEPc shell BSE at q = 1 against stock 5.3.
+
 ## Calculations
 
 - **QP extras on WS2 48x48** (`k_48x48/QP`, GW 18x18 interpolated): BSE done (1s 2.3404 eV, binding
