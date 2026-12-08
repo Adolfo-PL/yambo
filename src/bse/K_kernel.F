@@ -9,19 +9,20 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  !
  ! K = <2V-W> for n_spin=1; K=<V-W> for n_spin>1
  !
- use pars,          ONLY:SP,schlen,pi,cZERO,cI
+ use pars,          ONLY:SP,DP,schlen,pi,cZERO,cI
+ use units,         ONLY:HA2KEL,HA2EV
  use LOGO,          ONLY:pickup_a_random
  use drivers,       ONLY:l_bs_fxc,l_tddft,l_rim_w
  use frequency,     ONLY:w_samp
  use electrons,     ONLY:levels,spin_occ,spin,n_spin,n_spinor,n_sp_pol
  use FFT_m,         ONLY:fft_size
  use interfaces,    ONLY:WF_load,WF_free,eval_G_minus_G,TDDFT_ALDA_eh_space_R_kernel
- use D_lattice,     ONLY:nsym,DL_vol,i_time_rev,i_space_inv,sop_inv,sop_tab
+ use D_lattice,     ONLY:nsym,DL_vol,i_time_rev,i_space_inv,sop_inv,sop_tab,Tel
  use R_lattice,     ONLY:qindx_X,bz_samp,&
 &                        qindx_B,qindx_B_max,qindx_B_load,RIM_W,RIM_W_d,&
-&                        RIM_ng,RIM_W_is_diagonal,RIM_W_ng
+&                        RIM_ng,RIM_W_is_diagonal,RIM_W_ng,bare_qpg
  use com,           ONLY:msg
- use stderr,        ONLY:intc
+ use stderr,        ONLY:intc,STRING_match
  use LIVE_t,        ONLY:live_timing
  use X_m,           ONLY:X_t
  use interfaces,    ONLY:el_density_and_current
@@ -29,15 +30,18 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  use BS,            ONLY:BS_bands,BS_res_K_corr,BS_W,BS_W_is_diagonal,&
 &                        BS_res_K_exchange,BS_Block_size,BS_n_g_W,&
 &                        O_ng,BS_n_g_exch,BS_n_g_fxc,BS_identifier,BS_LiveTiming_steps,&
-&                        BS_K_dim,BS_K_is_ALDA,BS_cpl_K_exchange,&
+&                        BS_K_dim,BS_K_is_ALDA,BS_K_is_Chi,BS_K_Chi_dynamic,BS_K_Chi_out,BS_K_coupling,BS_cpl_K_exchange,&
+&                        BS_G_inplane,&
+&                        BS_K_anti_resonant,&
 &                        BS_cpl_K_corr,K_EXCH_collision,K_CORR_collision,&
 &                        WF_phase,n_BS_blks,BS_blk,BS_T_grp,&
 &                        BS_nT_grps,BS_blks_free,l_BS_ares_from_res,&
 &                        l_BSE_minimize_memory,l_BSE_restart,l_BSE_kernel_complete,&
-&                        BS_perturbative_SOC,BS_K_cutoff,BS_max_val,l_BS_magnons
+&                        BS_perturbative_SOC,BS_K_cutoff,BS_max_val,l_BS_magnons,BSE_L_kind
  use collision_el,  ONLY:elemental_collision_free
+ use ALLOC,         ONLY:DIPOLE_ALLOC_global
  use IO_int,        ONLY:io_control
- use IO_m,          ONLY:REP,OP_WR,RD,WR_CL,OP_APP,deliver_IO_error_message,WR
+ use IO_m,          ONLY:REP,OP_WR,RD,WR_CL,OP_APP,deliver_IO_error_message,WR,OP_RD_CL,DUMP
  use TDDFT,         ONLY:FXC_K_diagonal,F_xc_gspace,FXC_n_g_corr,io_BS_Fxc, &
 &                        FXC_mode,tddft_wf_t,l_Fxc_from_Vxc
  use xc_functionals,ONLY:V_xc,F_xc,F_xc_mat,magn,XC_potential_driver
@@ -50,6 +54,14 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  use MAGNONS,       ONLY:BSS_MAGN_free
  use PHOTOLUM,      ONLY:BSS_PL_free
  use parser_m,      ONLY:parser
+ use Chi_m,         ONLY:Chi_ng,Chi_n_freqs,Chi_freqs,Chi_fxc,Chi_free,Chi_QP_applied,Chi_n_trans,&
+&                        Chi_serial,Chi_serial_frag
+ use Chi_m,         ONLY:Chi_optical_q0,Chi_optical_q0_known,Chi_G_mode,Chi_G_db,Chi_convention
+ use Chi_m,         ONLY:Chi_occupations,Chi_occ_bands,Chi_occ_nk,Chi_occ_nsp,Chi_occ_nbf,Chi_occ_nbm,&
+&                        Chi_occ_Tel,Chi_occ_free,Chi_occ_E
+ use Chi_m,         ONLY:Chi_dyn_V,Chi_dyn_s,Chi_dyn_filled,Chi_dyn_c,Chi_dyn_free
+ use BS_solvers,    ONLY:BSS_q0
+ use TDDFT_Chi_Fourier_m, ONLY:TDDFT_Chi_pair_G
  !
 #include<dev_defs.h>
 #include<y_memory.h>
@@ -63,6 +75,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  ! Work Space ...
  !
  type(tddft_wf_t), target  :: tddft_wf
+ type(w_samp)               :: Chi_w
  character(schlen) :: section_title
  character(1)      :: mode_now
  !
@@ -107,6 +120,13 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  !
  logical :: BS_blk_done(n_BS_blks),l_partial_kernel_loaded
  integer :: n_steps,m_steps,i_steps
+ integer :: ID_Chi,io_Chi_err,chi_ierr,ig,jg,chi_grp_p,i_T_dyn,i_ra
+ integer, external :: io_Chi
+ logical :: l_KfnQPdb,l_chi_vtx,l_chi_vtx_only
+ real(SP) :: chi_norm,chi_antiherm,chi_scale,chi_raw_norm,chi_raw_antiherm,chi_diff,chi_occ_diff,chi_E_diff
+ complex(DP) :: chi_pair
+ complex(DP), allocatable :: Chi_static(:,:)
+ complex(SP), allocatable :: chi_R_res(:,:),chi_R_cpl(:,:)
  !
  ! Constants & Setup
  !==================
@@ -129,7 +149,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  if (l_bs_fxc) then
    section_title="BSE Kernel -> xc-kernel"
  else
-   if (BS_K_is_ALDA) then
+   if (BS_K_is_ALDA.or.BS_K_is_Chi) then
      section_title="TDDFT Kernel"
    else
      section_title="BSE Kernel"
@@ -138,12 +158,14 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    !
    if (BS_res_K_corr.or.BS_res_K_exchange)     section_title=trim(section_title)//" (Resonant"
    if (BS_K_is_ALDA     )                      section_title=trim(section_title)//" ALDA"
+   if (BS_K_is_Chi      )                      section_title=trim(section_title)//" Chi"
    if (BS_res_K_corr    )                      section_title=trim(section_title)//" CORRRELATION"
    if (BS_res_K_exchange)                      section_title=trim(section_title)//" EXCHANGE"
    if (BS_res_K_corr.or.BS_res_K_exchange)     section_title=trim(section_title)//")"
    !
    if (BS_cpl_K_corr.or.BS_cpl_K_exchange)     section_title=trim(section_title)//" (Coupling"
    if (BS_K_is_ALDA.and.BS_cpl_K_exchange)     section_title=trim(section_title)//" ALDA"
+   if (BS_K_is_Chi .and.BS_cpl_K_exchange)     section_title=trim(section_title)//" Chi"
    if (BS_cpl_K_corr    )                      section_title=trim(section_title)//" CORRRELATION"
    if (BS_cpl_K_exchange)                      section_title=trim(section_title)//" EXCHANGE"
    if (BS_cpl_K_corr.or.BS_cpl_K_exchange)     section_title=trim(section_title)//")"
@@ -153,6 +175,11 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  call section('=',trim(section_title))
  !
  l_bs_exch=(any((/BS_res_K_exchange,BS_cpl_K_exchange/)).or.l_bs_fxc).and..not.(l_BS_magnons.and.n_sp_pol==2)
+ !
+ ! Chi transition vertices: the CHI kernel itself, or a kernel exported from this BSE
+ ! (BSEChiOut, K_Chi_export), which only collects the vertices in the tddft pass.
+ l_chi_vtx     =BS_K_is_Chi.or.trim(BS_K_Chi_out)/='none'
+ l_chi_vtx_only=l_chi_vtx.and..not.BS_K_is_Chi
  l_bs_corr=(any((/BS_res_K_corr,BS_cpl_K_corr/)) .and. .not.l_bs_fxc)
  !
  ! Oscillators Setup
@@ -173,12 +200,12 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    call msg('r','[BSE] Exchange components ',BS_n_g_exch)
  endif
  !
- if (BS_K_is_ALDA) then
+ if (BS_K_is_ALDA.or.l_chi_vtx) then
    O_ng_tddft =maxval(qindx_X(iq,:,2))
-   l_tddft_gsum=(index(FXC_mode,"G-")>0)
-   l_tddft_rsum=(index(FXC_mode,"R-")>0)
+   l_tddft_gsum=l_chi_vtx.or.(index(FXC_mode,"G-")>0)
+   l_tddft_rsum=(.not.l_chi_vtx).and.(index(FXC_mode,"R-")>0)
    if( .not.(l_tddft_gsum.or.l_tddft_rsum) ) call error("Wrong FXC_mode:"//trim(FXC_mode))
-   if(index(FXC_mode,"cut_GmGp")>0) then
+   if(BS_K_is_ALDA.and.index(FXC_mode,"cut_GmGp")>0) then
      FXC_n_g_corr=BS_n_g_fxc
      if (BS_n_g_fxc/= eval_G_minus_G(BS_n_g_fxc,0) ) then
        BS_n_g_fxc   = eval_G_minus_G(BS_n_g_fxc,0)
@@ -187,7 +214,9 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    endif
    l_bs_tddft_wf_in_loop= ((iq==1) .and. (Xk%nbz>=1).and.(.not.trim(PARALLEL_default_mode)=="workload") ) .or. &
    &                      ((iq> 1) .and.                       trim(PARALLEL_default_mode)=="KQmemory" )
-   call msg('r','[BSE] ALDA        components ',BS_n_g_fxc)
+   if (BS_K_is_ALDA) call msg('r','[BSE] ALDA components ',BS_n_g_fxc)
+   if (BS_K_is_Chi ) call msg('r','[BSE] Chi  components ',BS_n_g_fxc)
+   if (l_chi_vtx_only) call msg('r','[BSE] Chi export components ',BS_n_g_fxc)
  endif
  !
  if (l_bs_corr) then
@@ -206,8 +235,14 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  endif
  !
  call K_restart(iq,X,ID_head,ID,ID_compr,l_partial_kernel_loaded)
+ if (l_chi_vtx.and.l_partial_kernel_loaded)&
+&  call error('[Chi/BSK] partial restart cannot verify ndb.Chi; use a new BSE job')
  !
- if( l_BSE_kernel_complete ) return
+ if( l_BSE_kernel_complete ) then
+   if (l_chi_vtx) &
+&    call error('[Chi/BSK] kernel restart cannot rebuild the Chi vertices; use a new BSE job')
+   return
+ endif
  !
  io_QINDX_err=0
  if (l_bs_corr) io_QINDX_err=qindx_B_init(qindx_ID,qindx_ID_frag)
@@ -239,6 +274,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    YAMBO_FREE_GPU(DEV_VAR(RIM_W))
    YAMBO_FREE(RIM_W)
    !
+   if (l_chi_vtx.and.iq==1) call DIPOLE_ALLOC_global()
    return
    !
  endif
@@ -303,7 +339,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    !
  if ((.not.l_bs_exch).and.iHxc==1) cycle
  !
- if ((.not.BS_K_is_ALDA).and.iHxc==2) cycle
+ if ((.not.(BS_K_is_ALDA.or.l_chi_vtx)).and.iHxc==2) cycle
  !
  if ((.not.l_bs_corr).and.iHxc==3) cycle
  !
@@ -318,9 +354,172 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
  !======
  if (iHxc==2) then
    !
+   if (BS_K_is_Chi) then
+     if (ncpu/=1) call error('[Chi/BSK] transition projection is currently serial only')
+     ! Explicit anti-resonant transitions (finite q, coupling): every block, mode "F", projects
+     ! fxc on the vertices of its own transitions. Not at the optical q (ImposeAsym), nor
+     ! without coupling (two BSE matrices).
+     if ((BS_K_coupling.or.BS_K_anti_resonant).and..not.l_BS_ares_from_res.and.(iq==1.or..not.BS_K_coupling)) &
+&      call error('[Chi/BSK] the anti-resonant blocks must be built from the resonant ones')
+     chi_grp_p=0
+     ! Scalar or spinor (SOC) states: the vertices are the transition densities summed over
+     ! the spinor components, the occupations and Co carry spin_occ (2 or 1). Collinear spin
+     ! polarization, magnons and perturbative SOC (energies not in the vertices) are not supported.
+     if (n_sp_pol/=1.or.l_BS_magnons.or.BS_perturbative_SOC) &
+&      call error('[Chi/BSK] scalar or spinor transitions only (no spin polarization, magnons or perturbative SOC)')
+     ! OP_RD_CL: RD_CL only reads an already-open unit and never assigns an ID.
+     call io_control(ACTION=OP_RD_CL,COM=REP,MODE=DUMP,SEC=(/1/),ID=ID_Chi)
+     io_Chi_err=io_Chi(X,Chi_w,ID_Chi)
+     if (io_Chi_err/=0) call error('[Chi/BSK] cannot read ndb.Chi header (IO code '//trim(intc(io_Chi_err))//&
+&      '); put ndb.Chi in the job directory or list its job in -J')
+     if (iq==1) then
+       if (.not.Chi_optical_q0_known) call error('[Chi/BSK] ndb.Chi lacks the optical q0 direction')
+       if (maxval(abs(Chi_optical_q0-BSS_q0))>&
+&          max(1.E-9_SP,1.E-3_SP*maxval(abs(Chi_optical_q0))))&
+&        call error('[Chi/BSK] optical q0 direction or normalization differs from ndb.Chi')
+     endif
+     if (Chi_ng/=BS_n_g_fxc) call error('[Chi/BSK] BSENGfxc must equal the ndb.Chi G-basis size')
+     ! Only kernels exported from a BSE (BSEChiOut) are read here
+     if (index(Chi_G_mode,'BSE-')/=1) call error('[Chi/BSK] this ndb.Chi was not exported from a BSE (BSEChiOut): '//&
+&      'kernel mode '//trim(Chi_G_mode))
+     ! A kernel exported from a BSE is measured with the exchange of that BSE (P^-1 = chib^-1 + vbar
+     ! on its G basis): the same exchange G here, or the Casida response is not the BSE one
+     if (.not.BS_res_K_exchange.or.BS_n_g_exch/=Chi_ng) &
+&      call error('[Chi/BSK] BSENGexx must equal the ndb.Chi G-basis size, with the exchange on (the exporting BSE)')
+     ! and with its G=0 exchange: v (Lkind full) or vbar (bar), as the export convention says.
+     ! Without an Lkind line both runs use bar; Lkind= "default" is full at q>1 (5.4 change)
+     if ((index(Chi_convention,'(Lkind full)')>0).neqv.STRING_match(BSE_L_kind,"full")) &
+&      call error('[Chi/BSK] Lkind must match the ndb.Chi export (exchange with or without G=0): '//trim(Chi_convention))
+     ! A static NQS kernel reproduces the coupled BSE ("nqs") or its resonant block ("nqs-res")
+     if (index(Chi_convention,'NQS (resonant only)')==1.and.BS_K_coupling) &
+&      call error('[Chi/BSK] this ndb.Chi (BSEChiOut= "nqs-res") is a resonant-only kernel: use BSEmod= "resonant"')
+     if (index(Chi_convention,'NQS (coupling)')==1.and..not.BS_K_coupling) &
+&      call error('[Chi/BSK] this ndb.Chi (BSEChiOut= "nqs") is a coupling kernel: use BSEmod= "coupling"')
+     ! A kernel exported with BSEGinplane is exact only with the exchange on the same G
+     if ((index(Chi_G_db,'BSEGinplane')>0).neqv.BS_G_inplane) &
+&      call error('[Chi/BSK] BSEGinplane must match the ndb.Chi export (exchange and fxc on the same G)')
+     ! Transition energies: KS for a kernel built on the KS bubble ("full"). A kernel exported with
+     ! BSEChiOut= "exc", "nqs" or "nqs-res" is built on the bubble of its BSE energies and needs the
+     ! same QP ones.
+     l_KfnQPdb=.FALSE.
+     if (allocated(Ken%Eo)) l_KfnQPdb=maxval(abs(Ken%Eo-Ken%E))>1.E-6_SP
+     if (trim(Chi_G_mode)=='BSE-EXC') then
+       ! measured from the bubble of the exporting BSE: QP transitions if it had them, KS if not
+       ! (Chi_QP_applied as stored); the band energies themselves are compared below
+       if (Chi_QP_applied.and..not.l_KfnQPdb) &
+&        call error('[Chi/BSK] this ndb.Chi ("exc", "nqs" or "nqs-res") needs the QP corrections of its BSE (KfnQPdb, KfnQP_E)')
+       if (.not.Chi_QP_applied.and.l_KfnQPdb) &
+&        call error('[Chi/BSK] this ndb.Chi ("exc", "nqs" or "nqs-res") was exported on KS transitions: no QP corrections here')
+       if (Chi_QP_applied) call msg('r','[Chi/BSK] excitonic kernel on QP transitions (BSEChiOut= "exc", "nqs" or "nqs-res")')
+       if (.not.Chi_QP_applied) call msg('r','[Chi/BSK] excitonic kernel on KS transitions (exported without QP corrections)')
+     else if (l_KfnQPdb) then
+       ! "full": measured from the KS bubble
+       call error('[Chi/BSK] use KS transitions; QP corrections would double count the QP shift')
+     endif
+     if (trim(Chi_G_mode)=='BSE-KS') call msg('r','[Chi/BSK] kernel from BSEChiOut= "full": it carries the QP shift, '//&
+&      'so binding energies are measured from the QP gap of the exporting BSE, not from these KS transitions')
+     ! The exported kernel is exact only with the occupations of its BSE: with partly filled
+     ! bands the temperature of each job decides them (stop before the projection and solver)
+     if (allocated(Chi_occupations)) then
+       if (any(Chi_occ_bands/=BS_bands).or.Chi_occ_nk/=Ken%nk.or.Chi_occ_nsp/=n_sp_pol) &
+&        call error('[Chi/BSK] the ndb.Chi occupations are on other bands, k points or spins')
+       chi_occ_diff=maxval(abs(Chi_occupations-Ken%f(BS_bands(1):BS_bands(2),:,:)))/spin_occ
+       call msg('r','[Chi/BSK] occupations vs the exporting BSE: max |df|, its and this temperature [K]',&
+&               (/chi_occ_diff,Chi_occ_Tel*HA2KEL,Tel*HA2KEL/))
+       if (chi_occ_diff>1.E-6_SP.or.Chi_occ_nbf/=minval(Ken%nbf(:n_sp_pol)).or.&
+&          Chi_occ_nbm/=maxval(Ken%nbm(:n_sp_pol))) &
+&        call error('[Chi/BSK] occupations differ from those of the exporting BSE. Use its ElecTemp: a job '//&
+&                   'reading the databases of another job takes their temperature; a negative ElecTemp in both '//&
+&                   'runs keeps it fixed')
+       ! and the band energies of the bubble the kernel is measured from (QP corrections,
+       ! scissor, interpolation): a mismatch shifts the excitons with no other message
+       if (allocated(Chi_occ_E)) then
+         chi_E_diff=maxval(abs(Chi_occ_E-Ken%E(BS_bands(1):BS_bands(2),:,:)))
+         call msg('r','[Chi/BSK] band energies vs the bubble of the exporting BSE: max |dE| [eV]',chi_E_diff*HA2EV)
+         if (chi_E_diff>1.E-5_SP) call error('[Chi/BSK] band energies differ from those of the exporting BSE: use its '//&
+&          'KfnQPdb/KfnQP_E ("exc", "nqs", "nqs-res") or no QP corrections ("full")')
+       else
+         call warning('[Chi/BSK] ndb.Chi from an export without stored band energies: they are not checked')
+       endif
+       call Chi_occ_free(.TRUE.)
+     else
+       call warning('[Chi/BSK] ndb.Chi from an export without stored occupations: they are not checked')
+     endif
+     call io_control(ACTION=OP_RD_CL,COM=REP,MODE=DUMP,SEC=(/2*iq,2*iq+1/),ID=ID_Chi)
+     io_Chi_err=io_Chi(X,Chi_w,ID_Chi)
+     if (io_Chi_err/=0) call error('[Chi/BSK] cannot read ndb.Chi q fragment (IO code '//trim(intc(io_Chi_err))//')')
+     if (Chi_n_freqs<1) call error('[Chi/BSK] ndb.Chi contains no frequency samples')
+     ! A fragment left from another export (a manual copy into a used directory)
+     if (Chi_serial>0.and.Chi_serial_frag/=Chi_serial) call error('[Chi/BSK] ndb.Chi_fragment_'//trim(intc(iq))//&
+&      ' is not from the export of this ndb.Chi header: copy all ndb.Chi* of one export into a clean directory')
+     ! The transitions of the exporting BSE (window, bands, k) at this q: their number. Static
+     ! Casida has no other check of the window (BSEChiDyn also compares the bubbles)
+     if (Chi_n_trans>0.and.Chi_n_trans/=BS_K_dim(1)) call error('[Chi/BSK] '//trim(intc(BS_K_dim(1)))//&
+&      ' transitions here, '//trim(intc(Chi_n_trans))//' in the exporting BSE: use its transition window '//&
+&      '(BSEEhEny, BSehWind) and bands')
+     if (BS_K_Chi_dynamic) then
+       ! fxc(w) stays out of the BSE matrix. The transition vertices are kept below and
+       ! K_Chi_dynamic projects fxc at every BSE frequency (checked there against ndb.Chi).
+       call Chi_dyn_free()
+       if (.not.l_BS_ares_from_res.and.BS_K_dim(2)/=BS_K_dim(1)) &
+&        call error('[Chi/BSK] BSEChiDyn: as many anti-resonant as resonant transitions are needed')
+       allocate(Chi_dyn_V(Chi_ng,BS_K_dim(1),2),Chi_dyn_s(BS_K_dim(1)),Chi_dyn_filled(BS_K_dim(1),2))
+       Chi_dyn_V=(0._DP,0._DP)
+       Chi_dyn_s=0._DP
+       Chi_dyn_filled=.FALSE.
+       Chi_dyn_c=real(Co,DP)/(4._DP*real(pi,DP))
+       call msg('r','[Chi/BSK] frequency-dependent kernel from ndb.Chi @q',iq)
+       call msg('r','[Chi/BSK] ndb.Chi frequencies',Chi_n_freqs)
+     else
+       if (abs(Chi_freqs(1))>1.E-7_SP) &
+&      call error('[Chi/BSK] first ndb.Chi frequency must be exactly zero for static Casida')
+       ! Hermiticity is judged twice: on the stored fxc, as before, and on
+       ! |q+G| fxc |q+G'| = 4 pi (A^-1 - B^-1), which is O(1) in every block.
+       ! At q=0 the stored head is O(1/q0**2) and hides the body from the first.
+       chi_raw_norm=1._SP
+       chi_raw_antiherm=0._SP
+       chi_norm=0._SP
+       chi_antiherm=0._SP
+       do jg=1,Chi_ng
+         do ig=1,Chi_ng
+           chi_diff=abs(Chi_fxc(ig,jg,1)-conjg(Chi_fxc(jg,ig,1)))
+           chi_scale=abs(bare_qpg(iq,ig))*abs(bare_qpg(iq,jg))
+           chi_raw_norm=max(chi_raw_norm,abs(Chi_fxc(ig,jg,1)))
+           chi_raw_antiherm=max(chi_raw_antiherm,chi_diff)
+           chi_norm=max(chi_norm,abs(Chi_fxc(ig,jg,1))*chi_scale)
+           chi_antiherm=max(chi_antiherm,chi_diff*chi_scale)
+         enddo
+       enddo
+       if (chi_raw_antiherm>1.E-4_SP*chi_raw_norm.or.&
+&        (chi_antiherm>1.E-4_SP*chi_norm.and.chi_antiherm>tiny(1._SP))) &
+&      call error('[Chi/BSK] zero-frequency fxc is not Hermitian; static Casida is invalid')
+       YAMBO_ALLOC(Chi_static,(Chi_ng,Chi_ng))
+       Chi_static=cmplx(Chi_fxc(:,:,1),kind=DP)
+       call msg('r','[Chi/BSK] static inverse-Fourier kernel from ndb.Chi @q',iq)
+     endif
+   endif
+   !
+   if (l_chi_vtx_only) then
+     ! BSEChiOut: collect the Chi vertices of every transition for K_Chi_export
+     if (ncpu/=1) call error('[Chi/BSK] BSEChiOut: the vertex pass is serial (MPI); use OpenMP threads')
+     if (n_sp_pol/=1.or.l_BS_magnons.or.BS_perturbative_SOC) &
+&      call error('[Chi/BSK] BSEChiOut: scalar or spinor transitions only (no spin polarization, magnons or perturbative SOC)')
+     if (.not.BS_res_K_exchange.or.BS_n_g_exch/=BS_n_g_fxc) &
+&      call error('[Chi/BSK] BSEChiOut: exchange on, with BSENGexx equal to BSENGfxc (one G basis for v and P)')
+     call Chi_dyn_free()
+     if (.not.l_BS_ares_from_res.and.BS_K_dim(2)/=BS_K_dim(1)) &
+&      call error('[Chi/BSK] BSEChiOut: as many anti-resonant as resonant transitions are needed')
+     allocate(Chi_dyn_V(BS_n_g_fxc,BS_K_dim(1),2),Chi_dyn_s(BS_K_dim(1)),Chi_dyn_filled(BS_K_dim(1),2))
+     Chi_dyn_V=(0._DP,0._DP)
+     Chi_dyn_s=0._DP
+     Chi_dyn_filled=.FALSE.
+     Chi_dyn_c=real(Co,DP)/(4._DP*real(pi,DP))
+     chi_grp_p=0
+   endif
+   !
    call WF_load(WF,NG(1),NG(2),(/1,Ken%nbm/),(/1,Xk%nibz/),space='R',title="-TDDFT",keep_states_to_load=.true.)
    !
-   QP_ng_Vxc=BS_n_g_fxc
+   if (BS_K_is_ALDA) QP_ng_Vxc=BS_n_g_fxc
    !
    if (l_tddft_rsum) then
      YAMBO_ALLOC(tddft_wf%rhotwr1,(fft_size*n_spinor*n_spinor))
@@ -332,27 +531,27 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    YAMBO_ALLOC(tddft_wf%WF_symm1,(fft_size,n_spinor))
    YAMBO_ALLOC(tddft_wf%WF_symm2,(fft_size,n_spinor))
    !
-   YAMBO_ALLOC(F_xc,(fft_size,n_spin,n_spin))
-   if(l_BS_magnons .or. n_spinor==2 .or. l_Fxc_from_Vxc) then
-     YAMBO_ALLOC(V_xc,(fft_size,n_spin))
-     V_xc=0._SP
+   if (BS_K_is_ALDA) then
+     YAMBO_ALLOC(F_xc,(fft_size,n_spin,n_spin))
+     if(l_BS_magnons .or. n_spinor==2 .or. l_Fxc_from_Vxc) then
+       YAMBO_ALLOC(V_xc,(fft_size,n_spin))
+       V_xc=0._SP
+     endif
+     if(n_spin>1) then
+       YAMBO_ALLOC(magn,(fft_size,3))
+     endif
+     call XC_potential_driver(Ken,Xk,WF_kind,WF_xc_functional,2)
+     YAMBO_ALLOC(F_xc_mat,(fft_size,n_spin,n_spin,n_spin,n_spin))
+     call Build_F_xc_mat(V_xc,F_xc,F_xc_mat)
+     YAMBO_FREE(F_xc)
+     if(l_BS_magnons .or. n_spinor==2 .or. l_Fxc_from_Vxc) then
+       YAMBO_FREE(V_xc)
+     endif
+     if(n_spin>1) then
+       YAMBO_FREE(magn)
+     endif
+     call TDDFT_ALDA_lower_cutoff(FXC_mode)
    endif
-   !
-   if(n_spin>1) then
-     YAMBO_ALLOC(magn,(fft_size,3))
-   endif
-   call XC_potential_driver(Ken,Xk,WF_kind,WF_xc_functional,2)
-   YAMBO_ALLOC(F_xc_mat,(fft_size,n_spin,n_spin,n_spin,n_spin))
-   call Build_F_xc_mat(V_xc,F_xc,F_xc_mat)
-   YAMBO_FREE(F_xc)
-   if(l_BS_magnons .or. n_spinor==2 .or. l_Fxc_from_Vxc) then
-     YAMBO_FREE(V_xc)
-   endif
-   if(n_spin>1) then
-     YAMBO_FREE(magn)
-   endif
-   !
-   call TDDFT_ALDA_lower_cutoff(FXC_mode)
    !
    call WF_free(WF,keep_states_to_load=.true.)
    !
@@ -455,7 +654,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    mode_now=BS_blk(i_block)%mode
    if (.not.l_BS_ares_from_res) mode_now="F"
    !
-   if (iHxc==1) l_write_kernel=.not.(BS_K_is_ALDA.or.l_bs_corr)
+   if (iHxc==1) l_write_kernel=.not.(BS_K_is_ALDA.or.BS_K_is_Chi.or.l_bs_corr)
    if (iHxc==2) l_write_kernel=.not. l_bs_corr
    if (iHxc==3) l_write_kernel=.true.
    !
@@ -503,15 +702,58 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    !
    ! TDDFT oscillators
    !----------------------
-   if(iHxc==2 .and. l_tddft_gsum) then
+   if(iHxc==2 .and. l_tddft_gsum .and. .not.l_chi_vtx_only) then
      if (.not.allocated( BS_T_grp(i_Tgrp_k)%O_tddft_L) ) then
        call TDDFT_oscillators_alloc_L(i_Tgrp_k)
        call TDDFT_ALDA_eh_space_G_collisions_L(iq,Xk,i_Tgrp_k,NG,l_bs_tddft_wf_in_loop,tddft_wf,mode_now)
      endif
      if (.not.allocated( BS_T_grp(i_Tgrp_p)%O_tddft_R) ) then
        call TDDFT_oscillators_alloc_R(i_Tgrp_p)
-       call TDDFT_ALDA_eh_space_G_collisions_R(iq,Xk,i_Tgrp_p,NG,l_bs_tddft_wf_in_loop,tddft_wf,mode_now)
+       call TDDFT_ALDA_eh_space_G_collisions_R(iq,Xk,i_Tgrp_p,NG,l_bs_tddft_wf_in_loop,tddft_wf,mode_now,BS_K_is_Chi)
      endif
+   endif
+   !
+   ! Chi right vertices. The R and C blocks of a column share one O_tddft_R cache,
+   ! filled by whichever block comes first, but the coupling vertex is the
+   ! de-excitation density (v<->c, flipped optical head). Keep both for the column.
+   if(iHxc==2 .and. l_tddft_gsum .and. l_chi_vtx .and. chi_grp_p/=i_Tgrp_p) then
+     if (allocated(chi_R_res)) deallocate(chi_R_res)
+     if (allocated(chi_R_cpl)) deallocate(chi_R_cpl)
+     if (.not.allocated(BS_T_grp(i_Tgrp_p)%O_tddft_R)) call TDDFT_oscillators_alloc_R(i_Tgrp_p)
+     allocate(chi_R_res(size(BS_T_grp(i_Tgrp_p)%O_tddft_R,1),size(BS_T_grp(i_Tgrp_p)%O_tddft_R,2)))
+     call TDDFT_ALDA_eh_space_G_collisions_R(iq,Xk,i_Tgrp_p,NG,l_bs_tddft_wf_in_loop,tddft_wf,"R",.TRUE.)
+     chi_R_res=BS_T_grp(i_Tgrp_p)%O_tddft_R(:,:,1,1)
+     ! The dynamic solver needs the de-excitation vertex also in TDA (anti-resonant block).
+     ! Explicit anti-resonant transitions (finite q) are groups of their own: their "R"
+     ! vertex, with the bands of their table, is the one of BS_mat row N+t.
+     if ((BS_K_coupling.or.BS_K_Chi_dynamic).and.l_BS_ares_from_res) then
+       allocate(chi_R_cpl(size(chi_R_res,1),size(chi_R_res,2)))
+       call TDDFT_ALDA_eh_space_G_collisions_R(iq,Xk,i_Tgrp_p,NG,l_bs_tddft_wf_in_loop,tddft_wf,"C",.TRUE.)
+       chi_R_cpl=BS_T_grp(i_Tgrp_p)%O_tddft_R(:,:,1,1)
+     endif
+     if (BS_K_Chi_dynamic.or.l_chi_vtx_only) then
+       ! Column coordinate of this group in its (resonant or anti-resonant) space
+       i_ra=BS_T_grp(i_Tgrp_p)%i_res_ares
+       do i_Tp=1,BS_T_grp(i_Tgrp_p)%size
+         i_T_dyn=BS_blk(i_block)%coordinate(2)+i_Tp-1
+         if (i_T_dyn>BS_K_dim(1)) call error('[Chi/BSK] BSEChiDyn: use BSEmod= "coupling" or "resonant"')
+         if (l_BS_ares_from_res) then
+           Chi_dyn_V(:,i_T_dyn,1)=cmplx(chi_R_res(:,i_Tp),kind=DP)
+           Chi_dyn_s(i_T_dyn)=sqrt(real(BS_T_grp(i_Tgrp_p)%f(i_Tp),DP))
+           Chi_dyn_filled(i_T_dyn,1)=.TRUE.
+           ! the de-excitation vertex: collected with coupling or BSEChiDyn, not by a TDA export
+           if (allocated(chi_R_cpl)) then
+             Chi_dyn_V(:,i_T_dyn,2)=cmplx(chi_R_cpl(:,i_Tp),kind=DP)
+             Chi_dyn_filled(i_T_dyn,2)=.TRUE.
+           endif
+         else
+           Chi_dyn_V(:,i_T_dyn,i_ra)=cmplx(chi_R_res(:,i_Tp),kind=DP)
+           if (i_ra==1) Chi_dyn_s(i_T_dyn)=sqrt(real(BS_T_grp(i_Tgrp_p)%f(i_Tp),DP))
+           Chi_dyn_filled(i_T_dyn,i_ra)=.TRUE.
+         endif
+       enddo
+     endif
+     chi_grp_p=i_Tgrp_p
    endif
    !
    ! Correlation oscillators
@@ -544,7 +786,7 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
    !DEV_OMP &       ig_W,iq_W,iq_W_s,iq_W_bz,iq_W_bz_mq,ig_W_mq,iq_W_mq,iq_W_s_mq,H_x,H_c, &
    !DEV_OMP &       i_p_bz_last,i_k_bz_last,i_pmq_bz_last,i_kmq_bz_last, &
    !DEV_OMP &       iq_W_bz_last,ig_W_last,iq_W_bz_mq_last,ig_W_mq_last, &
-   !DEV_OMP &       i_k_bz_mem,i_kmq_bz_mem,qindx_tmp,BS_mat_tmp,tddft_wf )
+   !DEV_OMP &       i_k_bz_mem,i_kmq_bz_mem,qindx_tmp,BS_mat_tmp,tddft_wf,chi_pair,chi_ierr )
    !
    call OPENMP_update(master_thread) 
    !
@@ -719,8 +961,18 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
          ! ALDA
          if (iHxc==2) then
            if(l_tddft_rsum)     H_x=H_x+TDDFT_ALDA_eh_space_R_kernel(is_k,os_k,is_p,os_p,tddft_wf,'RES')
-           if(l_tddft_gsum)     H_x=H_x+TDDFT_ALDA_eh_space_G_kernel(BS_n_g_fxc,&
+           if(l_tddft_gsum.and.BS_K_is_ALDA) H_x=H_x+TDDFT_ALDA_eh_space_G_kernel(BS_n_g_fxc,&
 &                                   BS_T_grp(i_Tgrp_p),i_Tp, BS_T_grp(i_Tgrp_k),i_Tk)
+           if(BS_K_is_Chi.and..not.BS_K_Chi_dynamic) then
+             call TDDFT_Chi_pair_G(Chi_static,&
+&              cmplx(BS_T_grp(i_Tgrp_k)%O_tddft_L(:,i_Tk,1,1),kind=DP),&
+&              cmplx(chi_R_res(:,i_Tp),kind=DP),chi_pair,chi_ierr)
+             if (chi_ierr/=0) call error('[Chi/BSK] transition projection failed: code '//trim(intc(chi_ierr))//&
+&              ' ng_fxc='//trim(intc(BS_n_g_fxc))//' fxc='//trim(intc(size(Chi_static,1)))//'x'//&
+&              trim(intc(size(Chi_static,2)))//' L='//trim(intc(size(BS_T_grp(i_Tgrp_k)%O_tddft_L,1)))//&
+&              ' R='//trim(intc(size(chi_R_res,1))))
+             H_x=H_x+cmplx(chi_pair,kind=SP)/(4._SP*pi)
+           endif
          endif
          !
          ! Correlations
@@ -749,8 +1001,18 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
          ! ALDA
          if (iHxc==2) then
            if(l_tddft_rsum)     H_x=H_x+TDDFT_ALDA_eh_space_R_kernel(is_k,os_k,is_p,os_p,tddft_wf,'CPL')
-           if(l_tddft_gsum)     H_x=H_x+TDDFT_ALDA_eh_space_G_kernel(BS_n_g_fxc,&
+           if(l_tddft_gsum.and.BS_K_is_ALDA) H_x=H_x+TDDFT_ALDA_eh_space_G_kernel(BS_n_g_fxc,&
 &                                 BS_T_grp(i_Tgrp_p),i_Tp, BS_T_grp(i_Tgrp_k),i_Tk)
+           if(BS_K_is_Chi.and..not.BS_K_Chi_dynamic) then
+             call TDDFT_Chi_pair_G(Chi_static,&
+&              cmplx(BS_T_grp(i_Tgrp_k)%O_tddft_L(:,i_Tk,1,1),kind=DP),&
+&              cmplx(chi_R_cpl(:,i_Tp),kind=DP),chi_pair,chi_ierr)
+             if (chi_ierr/=0) call error('[Chi/BSK] transition projection failed: code '//trim(intc(chi_ierr))//&
+&              ' ng_fxc='//trim(intc(BS_n_g_fxc))//' fxc='//trim(intc(size(Chi_static,1)))//'x'//&
+&              trim(intc(size(Chi_static,2)))//' L='//trim(intc(size(BS_T_grp(i_Tgrp_k)%O_tddft_L,1)))//&
+&              ' R='//trim(intc(size(chi_R_cpl,1))))
+             H_x=H_x+cmplx(chi_pair,kind=SP)/(4._SP*pi)
+           endif
          endif
          !
          ! Correlations
@@ -875,6 +1137,14 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
      YAMBO_FREE(FXC_K_diagonal)
    else if (BS_K_is_ALDA) then
      YAMBO_FREE(F_xc_mat)
+   else if (l_chi_vtx) then
+     if (allocated(Chi_static)) then
+       YAMBO_FREE(Chi_static)
+     endif
+     if (allocated(chi_R_res)) deallocate(chi_R_res)
+     if (allocated(chi_R_cpl)) deallocate(chi_R_cpl)
+     ! K_Chi_dynamic still needs fxc(w) and its frequencies; the export has no ndb.Chi yet
+     if (BS_K_is_Chi.and..not.BS_K_Chi_dynamic) call Chi_free()
    endif
    !
  endif
@@ -918,5 +1188,6 @@ subroutine K_kernel(iq,Ken,Xk,q,X,Xw,W_bss)
 #endif
  !
  call timing('X T_space Kernel',OPR='stop')
+ if (l_chi_vtx.and.iq==1) call DIPOLE_ALLOC_global()
  !
 end subroutine K_kernel

@@ -7,6 +7,7 @@
 !
 subroutine K_driver_init(what,iq,Ken,Xk)
  !
+ use pars,         ONLY:SP
  use R_lattice,    ONLY:bz_samp
  use electrons,    ONLY:levels,n_sp_pol,n_spin
  use parser_m,     ONLY:parser
@@ -16,12 +17,14 @@ subroutine K_driver_init(what,iq,Ken,Xk)
  use BS_solvers,   ONLY:BSS_mode,BSS_slepc_matrix_format,BSS_uses_DbGd,&
 &                       BSS_slepc_double_grp,run_Slepc,BSS_mode,       &
 &                       l_abs_prop_chi_bse,l_eels_can_be_computed,l_eels_from_inversion
- use BS,           ONLY:BSE_L_kind,BSE_mode,BS_K_is_ALDA,BS_dip_size,l_BSE_minimize_memory,BS_perturbative_SOC,&
+ use BS,           ONLY:BSE_L_kind,BSE_mode,BS_K_is_ALDA,BS_K_is_Chi,BS_dip_size,l_BSE_minimize_memory,BS_perturbative_SOC,&
+&                       BS_K_Chi_dynamic,BS_K_Chi_out,BS_K_Chi_solver,BS_G_inplane,&
 &                       BS_perturbative_SOC,l_BS_magnons,l_BS_photolum,&
 &                       BS_cpl_K_exchange,BS_n_g_exch,BS_res_K_exchange,BS_K_coupling,BS_res_ares_n_mat,&
 &                       BS_n_eh_spaces,l_BS_ares_from_res,BS_bands,BS_K_anti_resonant
  use TDDFT,        ONLY:FXC_is_retarded,FXC_n_g_corr,l_Fxc_from_Vxc
- use drivers,      ONLY:l_col_cut,l_rpa_IP,l_alda_fxc,l_bs_fxc
+ use drivers,      ONLY:l_col_cut,l_rpa_IP,l_alda_fxc,l_chi_bs_fxc,l_bs_fxc
+ use gpu_m,        ONLY:have_gpu
  use D_lattice,    ONLY:i_time_rev,i_space_inv,l_3D
 #if defined _RT
  use drivers,      ONLY:l_rt_carriers_in_use
@@ -46,6 +49,45 @@ subroutine K_driver_init(what,iq,Ken,Xk)
  !==========
  BS_n_eh_spaces=1
  BS_res_ares_n_mat=1
+ BS_K_is_Chi=l_chi_bs_fxc
+ if (BS_K_is_Chi.and.have_gpu) call error('[Chi/BSK] GPU transition-space projection is unsupported')
+ if (BS_K_is_Chi.and.index(BSS_mode,'t')/=0)&
+&  call error('[Chi/BSK] use a matrix BSE solver; on-the-fly TDDFT cannot use this projected kernel')
+ ! fxc(w) from a real-axis ndb.Chi: K_Chi_dynamic replaces the requested BSS solver
+ BS_K_Chi_dynamic=.FALSE.
+ if (BS_K_is_Chi) call parser('BSEChiDyn',BS_K_Chi_dynamic)
+ ! In-plane G only for the exchange (and the exported or projected fxc)
+ call parser('BSEGinplane',BS_G_inplane)
+ if (BS_G_inplane.and.have_gpu) call error('[Chi/BSK] BSEGinplane: CPU build only')
+ if (BS_G_inplane.and.what=="init") call warning('[BSK] BSEGinplane: exchange on the in-plane G (G_z=0) only')
+ ! A kernel exported from this BSE (K_Chi_export): P from its coupled pair response
+ if (len_trim(BS_K_Chi_out)==0) BS_K_Chi_out='none'
+ if (len_trim(BS_K_Chi_solver)==0) BS_K_Chi_solver='solve'
+ if (trim(BS_K_Chi_solver)/='solve'.and.trim(BS_K_Chi_solver)/='diago') &
+&  call error('[Chi/BSK] BSEChiSolver must be "solve" or "diago"')
+ if (trim(BS_K_Chi_out)/='none') then
+   if (trim(BS_K_Chi_out)/='exc'.and.trim(BS_K_Chi_out)/='full'.and.trim(BS_K_Chi_out)/='nqs'.and.&
+&      trim(BS_K_Chi_out)/='nqs-res') &
+&    call error('[Chi/BSK] BSEChiOut must be "none", "exc", "full", "nqs" or "nqs-res"')
+   if (BS_K_is_Chi) call error('[Chi/BSK] BSEChiOut exports a kernel from a BSE: use BSKmod= "SEX" (or Hartree), not "CHI"')
+   ! The exact kernels need the coupled response; the static TDA kernel ("nqs-res") only the
+   ! resonant W block, so it is exported from a resonant (TDA) BSE as well
+   if (.not.BS_K_coupling.and.trim(BS_K_Chi_out)/='nqs-res') &
+&    call error('[Chi/BSK] BSEChiOut needs BSEmod= "coupling": only the coupled response is a physical P')
+   if (have_gpu) call error('[Chi/BSK] BSEChiOut: CPU build only')
+   ! P^-1 = chib^-1 + v(bar) needs the exchange in the BSE: Lkind= tilde removes it (below)
+   if (STRING_match(BSE_L_kind,"tilde").or..not.BS_res_K_exchange) &
+&    call error('[Chi/BSK] BSEChiOut needs the exchange in the BSE: use Lkind= bar or full, not tilde')
+   if (index(BSS_mode,'h')/=0.or.index(BSS_mode,'i')/=0.or.index(BSS_mode,'s')/=0.or.index(BSS_mode,'t')/=0) &
+&    call error('[Chi/BSK] BSEChiOut works with BSSmod= "d" only')
+   ! "full" measures fxc from the KS bubble, but QP corrections move the occupations of partly
+   ! filled bands (QP_apply): its bubble would mix KS energies with QP occupations, which no
+   ! KS Casida run has. Stop before the kernel is built.
+   if (trim(BS_K_Chi_out)=='full'.and.allocated(Ken%Eo)) then
+     if (maxval(abs(Ken%Eo-Ken%E))>1.E-6_SP.and.any(Ken%nbf(:n_sp_pol)/=Ken%nbm(:n_sp_pol))) &
+&      call error('[Chi/BSK] BSEChiOut= "full" with QP corrections and partly filled bands: use "exc"')
+   endif
+ endif
  !
  ! default mode
  if (iq==1) then

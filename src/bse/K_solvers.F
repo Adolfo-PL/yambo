@@ -8,13 +8,14 @@
 subroutine K_solvers(iq,Ken,Xk,q,X_static,W_bss)
  !
  use stderr,         ONLY:intc
+ use com,            ONLY:msg
  use frequency,      ONLY:w_samp
  use electrons,      ONLY:levels
  use R_lattice,      ONLY:bz_samp
  use X_m,            ONLY:X_t
  use BS_solvers,     ONLY:BSS_desc,BSS_free,BS_mat,run_Haydock,&
 &                         run_inversion,run_Diago,run_Slepc
- use BS,             ONLY:BS_K_has_been_calculated_loaded,&
+ use BS,             ONLY:BS_K_has_been_calculated_loaded,BS_K_Chi_dynamic,BS_K_Chi_out,&
  &                       BS_blks_free,l_BS_abs,l_BS_kerr,l_BS_magnons,l_BS_dichroism
  use parallel_m,     ONLY:master_cpu,CPU_structure
  use IO_int,         ONLY:IO_and_Messaging_switch
@@ -49,6 +50,37 @@ subroutine K_solvers(iq,Ken,Xk,q,X_static,W_bss)
  ! I/O. All read. Only master writes.
  ! 
  call IO_and_Messaging_switch("+io_out",CONDITION=master_cpu)
+ !
+ ! BSEChiOut: write the kernel of this BSE (ndb.Chi) before the diagonalization, which
+ ! then reuses the same BS_mat
+ !
+ if (trim(BS_K_Chi_out)/='none') call K_Chi_export(iq,Ken,Xk,W_bss)
+ !
+ ! A static kernel ("nqs", "nqs-res") is all such a run is for: the BSE solver is not run
+ ! (its spectrum is the BSE reference, a run of its own)
+ if (trim(BS_K_Chi_out)=='nqs'.or.trim(BS_K_Chi_out)=='nqs-res') then
+   call msg('r','[Chi/BSK] static kernel exported: the BSE solver of this run is skipped')
+   call BSS_free( )
+   call BSS_MAGN_free( )
+   call BSS_DICH_free( )
+   call BSS_PL_free( )
+   YAMBO_FREE(BS_mat)
+   call BS_blks_free(1)
+   return
+ endif
+ !
+ ! Frequency-dependent CHI kernel: one solve per frequency replaces the requested solver
+ !
+ if (BS_K_Chi_dynamic) then
+   call K_Chi_dynamic(iq,Xk,W_bss)
+   call BSS_free( )
+   call BSS_MAGN_free( )
+   call BSS_DICH_free( )
+   call BSS_PL_free( )
+   YAMBO_FREE(BS_mat)
+   call BS_blks_free(1)
+   return
+ endif
  !
  ! Diagonalization
  !

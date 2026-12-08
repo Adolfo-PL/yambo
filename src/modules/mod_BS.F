@@ -27,6 +27,23 @@ module BS
  logical :: BS_cpl_K_exchange=.FALSE.
  logical :: BS_cpl_K_corr=.FALSE.
  logical :: BS_K_is_ALDA=.FALSE.
+ logical :: BS_K_is_Chi=.FALSE.
+ logical :: BS_K_Chi_dynamic=.FALSE.  ! BSKmod="CHI" with fxc(w) from a real-axis ndb.Chi (BSEChiDyn)
+ ! BSEChiOut: "none", or write ndb.Chi from this BSE (K_Chi_export) with P = its pair response
+ ! "exc" : fxc = Pref^-1 - P^-1, Pref = bubble of the BSE transition energies
+ ! "full": fxc = chi0^-1 - P^-1, chi0 = KS bubble
+ ! "nqs" : static Nanoquanta kernel, c S v^H fxc v S = the W part of the coupled BSE, with the
+ !         inverse of the pair functions in (transition, G) (SVD); exact when their rank equals
+ !         the number of transitions. "nqs-res": the same for the resonant block (TDA kernel)
+ character(schlen) :: BS_K_Chi_out="none"
+ ! BSEChiSolver: how BSEChiOut computes the BSE response chib(G,G';z): "solve" (default), one
+ ! linear solve with z - M per frequency; "diago", one diagonalization of M for all frequencies
+ ! (TDDFT_Chi_spectral_setup), checked against "solve" and replaced by it if they disagree
+ character(schlen) :: BS_K_Chi_solver="solve"
+ ! BSEGinplane: the exchange (and so the exported/used fxc) acts only on the in-plane
+ ! G vectors (G_z = 0) of the BSENGexx set: for a layer in the xy plane, it keeps the
+ ! in-plane local fields and drops the vacuum (G_z) components that make chi0 singular
+ logical  :: BS_G_inplane=.FALSE.
  logical :: BS_not_const_eh_f=.FALSE.
  logical :: BS_perturbative_SOC=.FALSE.
  logical :: BS_K_has_been_calculated_loaded=.FALSE.
