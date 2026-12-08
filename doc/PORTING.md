@@ -11,7 +11,7 @@ the user asks, plans before code).
 | Branch / tag | What it is |
 |---|---|
 | `dev/adolfo` | All the work, experiments included (default branch). Day-to-day work continues here. |
-| `main` | Upstream Yambo **5.3** (tip of upstream branch `5.3`, `b10d8db85b86986781c62e60d9fd593f04561020`, 9 Apr 2026, "Version 5.3.0, Revision 23936") plus only the published features, ported in three steps (below). |
+| `main` | Upstream Yambo **5.3** (tip of upstream branch `5.3`, `b10d8db85b86986781c62e60d9fd593f04561020`, 9 Apr 2026, "Version 5.3.0, Revision 23936") plus only the published features, ported in three steps (below). Port 1 is in (`93057870c`). |
 | `archive/numerics-reading`, `archive/numerics-reading-build`, `archive/kfnqp-keepocc` | Tags of retired branches (reading copies of the numerics; KfnQP_KeepOcc, doped BSE with QP energies). |
 | `master`, `codex/greens-function-fxc`, `numerics-reading`, `numerics-reading-build`, `claude/wizardly-hamilton-avwxzl`, `claude/great-brahmagupta-nztd71` | To be deleted by the user once `main` is set up (all merged into `dev/adolfo` or archived as tags). |
 
@@ -33,6 +33,16 @@ features, and the input reference. **No job scripts, no plotting or analysis scr
 docs** (those stay on dev; better versions will be written later).
 
 ### Port 1: fixes to Yambo's own behaviour (branch e.g. `port/fixes`)
+
+**Done (8 Dec 2026):** `port/fixes` (`93057870c`, 7 commits on `b10d8db85`) fast-forwarded into `main`.
+Differences from the table below: the two `K_diago_driver` call lines of `K_solvers.F` came with port 1
+(new `Ken` argument); the finite-q coupling rule of `K_driver_init.F` (`83dbcc2a9`) was ported too, without
+its `l_BS_ares_from_res=.TRUE.` reset line (see `doc/PARKED.md`, "Code"). Checked on WS2 48x48 (`bse.in`
+of `inputs/exciton_wf`, optical q, resonant SEX, 1 task x 48 threads): lowest bright 1.336487 eV, gap
+1.830521 eV, binding 0.494034 eV, as dev; `o-*.alpha_q1_diago_bse` identical to a stock `b10d8db85` build
+(same configure line); no NaN; ypp reads the RIM database and writes `exc_qpt1_E_sorted`. Not exercised by
+that run: finite q / Lkind, the `ndb.cutoff` barriers (MPI), the `RIM_W` free (GW and BSE in one job).
+Builds: `~/yambo-fixes` (port 1) and `~/yambo-stock` (stock 5.3), worktrees of `~/yambo-cpu`.
 
 | File | Change |
 |---|---|
@@ -105,9 +115,17 @@ them any test of a removed routine (methods a/b, MDR). `tests/chi_green/` stays 
 ## How each port is checked
 
 1. Build on the cluster (UCF Stokes): modules as in `CLAUDE.md`, `make yambo && make ypp`. Confirm the binary
-   is new and has the feature (`strings bin/yambo | grep -c <input variable>`). A clean build at the default
-   -O3 is expected with the `intent(in)` fix of port 1 (the -O1 workaround of `doc/HANDOFF_code.md` should
-   not be needed; check one SEX BSE for NaN).
+   is new and has the feature (`strings bin/yambo | grep -c <input variable>`). The cluster builds use
+   nvfortran at Yambo's default `-O1 -gopt` (`config/m4/acx_fortran_flags.m4`; `[ FC ]` line of
+   `config/report`); the -O3 miscompile of `doc/HANDOFF_code.md` was with gfortran 13, so the -O3 check
+   applies only to gfortran builds. On the cluster, check the SEX BSE report for NaN (`grep -i -w nan`:
+   a plain `grep -i nan` matches "resonant").
+   A new tree builds its bundled libraries in the shell it is started from: load the modules and
+   `hpcx_load` first (and `conda deactivate`). BLACS and ScaLAPACK built without `mpicc` fail silently
+   (Yambo writes their stamps anyway) and the link fails later; then delete `lib/blacs/*.stamp lib/blacs/blacs`
+   or `lib/scalapack/*.stamp lib/scalapack/scalapack-2.2.1` and run `make yambo` again. A missing download
+   (seen with FFTW) is fixed by copying the tarball from `~/yambo-cpu/lib/archive/` and deleting the
+   library's stamps and package folder in the same way.
 2. Plain BSE on `main` = plain BSE on unmodified upstream 5.3 (`b10d8db85`), same input: identical report
    energies. This shows the port did not change Yambo.
 3. Feature runs on the WS2 48x48 folder (`~/wse2ws2/WS2/1L/02_test/k_48x48/GW`, screening in `prod/w`, inputs
