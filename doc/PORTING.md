@@ -73,8 +73,15 @@ Files with dev-only parts removed:
   `nqsg-res`: residuals 1e19-1e23 on the 24x24 test, never usable), `mdr` and `nq`, and the prototype dump
   (`YAMBO_CHI_PROTO_DUMP`).
 - `src/tddft/TDDFT_Chi_dynamic.F`: remove the per-G and element-wise inverse routines used only by methods a
-  and b, and the MDR routines. Keep `TDDFT_Chi_static_nq_kernel`, `TDDFT_Chi_static_nq_contract` and what
-  the exact export and `BSEChiDyn` use.
+  and b (`TDDFT_Chi_perG_inverse`, `TDDFT_Chi_elementwise_inverse`), and the MDR routines
+  (`TDDFT_Chi_mdr_response`, `TDDFT_Chi_kernel_mdr`, `TDDFT_Chi_first_order_kernel`). Keep
+  `TDDFT_Chi_static_nq_kernel`, `TDDFT_Chi_static_nq_contract` (called by `static_nq_kernel`), and
+  `TDDFT_Chi_exchange_free_split`: it sits with the MDR routines but `"nqs"`/`"nqs-res"` call it (its `"nq"`
+  split); on `main` it loses the `mode` argument and the `"mdr"` branch. Keep also what the exact export and
+  `BSEChiDyn` use, and `TDDFT_Chi_pair_response`/`TDDFT_Chi_pair_bubble` (no caller on `main` but the
+  tests, which check the exact chain with them).
+- `src/modules/mod_drivers.F`: the `l_chi_bs_fxc` line only (`BSKmod= "CHI"`; `INIT.F`, `K_driver_init.F`
+  and `TDDFT_do_X_W_typs.F` need it). Not `l_Wpot`.
 - `src/bse/K_kernel.F`, `K_solvers.F`, `K_driver_init.F` (BSEChiOut part), `K_dipoles.F`,
   `K_exchange_collisions.F` (`BSEGinplane`), `src/tddft/TDDFT_ALDA_eh_space_G_collisions_L.F` and `_R.F`
   (transition vertices), `TDDFT_do_X_W_typs.F`, `src/output/K_OUTPUT.F`, `X_OUTPUT_driver.F`,
@@ -106,7 +113,7 @@ them any test of a removed routine (methods a/b, MDR). `tests/chi_green/` stays 
   `QP_ppa_cohsex.F`, `QP_newton.F`, `QP_descriptions.F`, `src/qp_control/QP_load_GFs.F`,
   `src/io/io_QP_and_GF.F`, `src/modules/mod_QP.F`, `src/interface/INIT_barriers.F`, the `-W` option in
   `driver/yambo.F`, `src/driver/options_yambo.c`, `src/interface/INIT_read_command_line.F`,
-  `src/modules/mod_drivers.F`; `tests/chi_green/`.
+  `l_Wpot` in `src/modules/mod_drivers.F`; `tests/chi_green/`.
 - `src/bse/K_Chi_cross_pairs.F` (method b), `src/bse/K_Chi_Kdump.F` (text dump of the Casida matrix, used to
   compare with Volodymyr's program; the user decided it stays on dev).
 - Methods a and b, MDR, `nq`, the prototype dump; all of `sbin/chi_tools/` (job, analysis and plotting
